@@ -7,9 +7,9 @@ import re
 from collections import OrderedDict
 from typing import Any, Dict, List, Optional
 
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, HTTPException, Query
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import Response
+from fastapi.responses import Response, StreamingResponse
 from pydantic import BaseModel
 
 try:
@@ -42,7 +42,7 @@ app.add_middleware(
 # Defaults are free-tier models listed at https://aistudio.google.com/docs/models
 GEMINI_MODELS = [
     m.strip()
-    for m in os.environ.get("GEMINI_MODELS", "gemini-3.8-flash,gemini-3.5-flash-lite").split(",")
+    for m in os.environ.get("GEMINI_MODELS", "gemini-3.5-flash-lite,gemini-2.5-flash,gemini-3.8-flash").split(",")
     if m.strip()
 ]
 
@@ -181,7 +181,7 @@ def get_gemini_client():
     if _gemini_client is not None:
         return _gemini_client
     try:
-        _gemini_client = genai.Client(api_key=api_key)
+        _gemini_client = genai.Client(api_key=api_key, http_options={"timeout": 12000})
         _gemini_error = None
         return _gemini_client
     except Exception as exc:
@@ -190,9 +190,26 @@ def get_gemini_client():
 
 
 @app.on_event("startup")
-def startup_event():
+async def startup_event():
     get_agent()
     get_gemini_client()
+    asyncio.create_task(_prewarm_tts())
+
+
+async def _prewarm_tts():
+    phrases = [
+        ("en-IN", "Hello! I am Vaani. I can answer any question, create drafts or ideas, open web/mobile apps, and save your notes, lists, and tasks."),
+        ("hi-IN", "नमस्ते! मैं वाणी हूँ। मैं आपके किसी भी सवाल का जवाब दे सकती हूँ, नया कंटेंट बना सकती हूँ, ऐप्स खोल सकती हूँ, और आपके नोट्स, लिस्ट व कार्य सेव कर सकती हूँ।"),
+        ("te-IN", "నమస్కారం! నేను వాణిని. నేను ఏ ప్రశ్నకైనా సమాధానం చెప్పగలను, కొత్త కంటెంట్ సృష్టించగలను, యాప్‌లు తెరవగలను, మరియు మీ నోట్స్, జాబితాలు, పనులు సేవ్ చేయగలను."),
+    ]
+    for lang, text in phrases:
+        key = _tts_cache_key(lang, text)
+        if key not in _tts_cache:
+            try:
+                audio, _ = await _synthesize_tts_bytes(text, lang)
+                _tts_cache_put(key, audio)
+            except Exception:
+                pass
 
 
 @app.get("/health")
@@ -228,6 +245,8 @@ def parse_command(req: ParseRequest):
         )
 
     try:
+        if hasattr(agent, "reset"):
+            agent.reset()
         result = agent.complete(transcript)
         if isinstance(result, dict):
             tool_calls = result.get("function_calls") or result.get("tool_calls")
@@ -266,26 +285,83 @@ def parse_command(req: ParseRequest):
         args = first_call.get("arguments", {}) if isinstance(first_call, dict) else getattr(first_call, "arguments", {})
 
         if fn_name == "add_note" and args.get("text"):
+            if re.match(
+                r"^(?:hi|hello|hey|namaste|good\s+(?:morning|afternoon|evening)|thanks?|thank\s+you)[\s!.?]*$",
+                transcript,
+                re.IGNORECASE,
+            ):
+                return {"engine": "needle", "parsed": {"action": "reject", "reason": "unsupported"}}
             return {"engine": "needle", "parsed": add_note(args["text"])}
         if fn_name == "add_task" and args.get("title"):
             return {"engine": "needle", "parsed": add_task(args["title"], args.get("due", ""))}
         if fn_name == "query_memory":
-            return {
-                "engine": "needle",
-                "parsed": query_memory(
-                    args.get("target", "any"),
-                    args.get("list_name", ""),
-                    args.get("query_text", ""),
-                ),
-            }
+            parsed_q = query_memory(
+                args.get("target", "any"),
+                args.get("list_name", ""),
+                args.get("query_text", ""),
+            )
+            if (
+                parsed_q["target"] == "any"
+                and not parsed_q["listKey"]
+                and not parsed_q["queryText"]
+                and not re.search(
+                    r"\b(notes?|lists?|tasks?|to-?dos?|reminders?|saved|memory|remember)\b",
+                    transcript,
+                    re.IGNORECASE,
+                )
+            ):
+                return {"engine": "needle", "parsed": {"action": "reject", "reason": "unsupported"}}
+            return {"engine": "needle", "parsed": parsed_q}
 
         return {"engine": "needle", "parsed": {"action": "reject", "reason": "unsupported"}}
     except Exception as exc:
         raise HTTPException(status_code=503, detail=f"Needle execution error: {exc}")
 
 
-def _gemini_generate(system_instruction: str, contents: Any) -> Dict[str, str]:
+_LIVE_SEARCH_RE = re.compile(
+    r"\b(weather|temperature|rain|forecast|news|score|scores|match|price|prices|stock|stocks|rate|gold|silver|dollar|rupee|bitcoin|crypto|today|yesterday|latest|current|currently|right now|live|who won|winner|trending|release date|time in|search|google|internet|online)\b"
+    r"|मौसम|ताजा|खबर|आज|भाव|स्कोर|ధర|వాతావరణం|వార్తలు|ఈరోజు",
+    re.IGNORECASE,
+)
+
+
+def _gemini_search_generate(system_instruction: str, contents: Any) -> Optional[Dict[str, str]]:
+    """Run Gemini 2.5 Flash with live Google Search grounding (requires v1beta)."""
+    api_key = os.environ.get("GEMINI_API_KEY", "").strip()
+    if not GENAI_AVAILABLE or not api_key:
+        return None
+    try:
+        from google.genai import types as genai_types
+
+        search_client = genai.Client(
+            api_key=api_key,
+            http_options={"api_version": "v1beta", "timeout": 12000},
+        )
+        resp = search_client.models.generate_content(
+            model="gemini-2.5-flash",
+            contents=contents,
+            config=genai_types.GenerateContentConfig(
+                system_instruction=system_instruction,
+                tools=[genai_types.Tool(google_search=genai_types.GoogleSearch())],
+                thinking_config=genai_types.ThinkingConfig(thinking_budget=0),
+                max_output_tokens=160,
+            ),
+        )
+        text = (getattr(resp, "text", None) or "").strip()
+        if text:
+            return {"engine": "gemini-2.5-flash+search", "answer": text}
+    except Exception:
+        return None
+    return None
+
+
+def _gemini_generate(system_instruction: str, contents: Any, use_search: bool = False) -> Dict[str, str]:
     """Call Gemini with the configured models, in order. Raises HTTPException with a machine-readable code."""
+    if use_search:
+        searched = _gemini_search_generate(system_instruction, contents)
+        if searched:
+            return searched
+
     client = get_gemini_client()
     if client is None:
         code = "no_key" if not os.environ.get("GEMINI_API_KEY", "").strip() else "client_error"
@@ -317,7 +393,10 @@ def _gemini_generate(system_instruction: str, contents: Any) -> Dict[str, str]:
             resp = client.models.generate_content(
                 model=model_name,
                 contents=contents,
-                config=genai_types.GenerateContentConfig(system_instruction=system_instruction),
+                config=genai_types.GenerateContentConfig(
+                    system_instruction=system_instruction,
+                    max_output_tokens=100,
+                ),
             )
             text = (getattr(resp, "text", None) or "").strip()
             if text:
@@ -364,11 +443,11 @@ def assistant_chat(req: ChatRequest):
 
     system_instruction = (
         "You are Vaani, a capable, friendly and honest voice-first AI assistant for people in India. "
-        "Answer any question: general knowledge, explanations, maths, writing, planning, advice, coding help, translation. "
+        "Your specialties are voice-first personal memory (saving and searching notes, named lists like Grocery, and tasks or reminders with due times) in English, Hindi, and Telugu with confirm-before-save, plus answering general questions and searching the live internet via Google Search for real-time weather, news, scores, and prices. "
+        "Answer any question: general knowledge, explanations, maths, writing, planning, advice, coding help, translation, and live information. "
         f"Reply in {meta['name']} unless the user clearly asks for another language. "
-        "Give a direct, complete answer. Keep it short enough to be read aloud (usually 2-5 sentences); "
+        "Give a direct, complete answer. Keep it short and natural for voice playback (1-2 concise sentences unless the user asks for details); "
         "use plain sentences, no markdown, no bullet symbols, no emojis. "
-        "If you need live data you do not have (today's prices, weather, scores), say so plainly and give what you do know. "
         "Never claim to have saved or changed anything: saving notes, lists and tasks is done by the app after the user confirms."
     )
     turns = [{"role": "user" if t.role == "user" else "model", "parts": [{"text": t.text[:1500]}]} for t in req.history[-6:]]
@@ -379,7 +458,7 @@ def assistant_chat(req: ChatRequest):
         contents: Any = flat
     else:
         contents = question
-    return _gemini_generate(system_instruction, contents)
+    return _gemini_generate(system_instruction, contents, use_search=bool(_LIVE_SEARCH_RE.search(question)))
 
 
 # ---------------------------------------------------------------------------
@@ -388,11 +467,11 @@ def assistant_chat(req: ChatRequest):
 #   2. edge-tts (Microsoft neural voices)     - automatic second route if gTTS fails
 # Override the order with TTS_ENGINES="edge,gtts".
 # ---------------------------------------------------------------------------
-TTS_ENGINES = [e.strip() for e in os.environ.get("TTS_ENGINES", "gtts,edge").split(",") if e.strip()]
+TTS_ENGINES = [e.strip() for e in os.environ.get("TTS_ENGINES", "edge,gtts").split(",") if e.strip()]
 
 GTTS_LANG = {"en-IN": ("en", "co.in"), "hi-IN": ("hi", "co.in"), "te-IN": ("te", "co.in")}
 EDGE_VOICE = {
-    "en-IN": "en-IN-NeerjaNeural",
+    "en-IN": "en-IN-NeerjaExpressiveNeural",
     "hi-IN": "hi-IN-SwaraNeural",
     "te-IN": "te-IN-ShrutiNeural",
 }
@@ -426,6 +505,85 @@ async def _tts_edge(text: str, lang: str) -> bytes:
     return bytes(out)
 
 
+def _tts_cache_key(lang: str, text: str) -> str:
+    return hashlib.sha1(f"{lang}|{text}".encode("utf-8")).hexdigest()
+
+
+def _tts_cache_put(key: str, audio: bytes) -> None:
+    _tts_cache[key] = audio
+    while len(_tts_cache) > TTS_CACHE_MAX:
+        _tts_cache.popitem(last=False)
+
+
+async def _synthesize_tts_bytes(text: str, lang: str, skip_engines: Optional[set] = None) -> tuple[bytes, str]:
+    errors: List[str] = []
+    for engine in TTS_ENGINES:
+        if skip_engines and engine in skip_engines:
+            continue
+        try:
+            if engine == "gtts":
+                audio = await asyncio.wait_for(asyncio.to_thread(_tts_gtts, text, lang), timeout=15)
+            elif engine == "edge":
+                audio = await asyncio.wait_for(_tts_edge(text, lang), timeout=15)
+            else:
+                continue
+            if audio:
+                return audio, engine
+        except Exception as exc:
+            errors.append(f"{engine}: {str(exc)[:120]}")
+    raise HTTPException(status_code=503, detail={"code": "tts_unavailable", "message": "; ".join(errors) or "no engine"})
+
+
+@app.get("/tts")
+async def stream_speech(text: str = Query(...), lang: str = Query("en-IN")):
+    """Stream natural-voice MP3 for low-latency <audio> playback."""
+    cleaned = _clean_for_speech(text)
+    if not cleaned:
+        raise HTTPException(status_code=400, detail="Empty text")
+
+    key = _tts_cache_key(lang, cleaned)
+    if key in _tts_cache:
+        _tts_cache.move_to_end(key)
+        return Response(content=_tts_cache[key], media_type="audio/mpeg", headers={"X-TTS-Engine": "cache"})
+
+    if TTS_ENGINES and TTS_ENGINES[0] == "edge":
+        import edge_tts
+
+        voice = EDGE_VOICE.get(lang, EDGE_VOICE["en-IN"])
+        comm = edge_tts.Communicate(cleaned, voice)
+        stream_iter = comm.stream().__aiter__()
+        first_chunk = None
+        try:
+            async for chunk in stream_iter:
+                if chunk.get("type") == "audio" and chunk.get("data"):
+                    first_chunk = chunk["data"]
+                    break
+        except Exception:
+            first_chunk = None
+
+        if first_chunk:
+            async def audio_gen():
+                buf = bytearray(first_chunk)
+                yield first_chunk
+                try:
+                    async for chunk in stream_iter:
+                        if chunk.get("type") == "audio" and chunk.get("data"):
+                            data = chunk["data"]
+                            buf.extend(data)
+                            yield data
+                finally:
+                    if buf:
+                        _tts_cache_put(key, bytes(buf))
+
+            return StreamingResponse(audio_gen(), media_type="audio/mpeg", headers={"X-TTS-Engine": "edge"})
+
+    audio, engine = await _synthesize_tts_bytes(
+        cleaned, lang, skip_engines={"edge"} if TTS_ENGINES and TTS_ENGINES[0] == "edge" else None
+    )
+    _tts_cache_put(key, audio)
+    return Response(content=audio, media_type="audio/mpeg", headers={"X-TTS-Engine": engine})
+
+
 @app.post("/tts")
 async def synthesize_speech(req: TTSRequest):
     """Natural-voice MP3 for English, Hindi and Telugu. Keyless."""
@@ -433,25 +591,11 @@ async def synthesize_speech(req: TTSRequest):
     if not text:
         raise HTTPException(status_code=400, detail="Empty text")
 
-    key = hashlib.sha1(f"{req.lang}|{text}".encode("utf-8")).hexdigest()
+    key = _tts_cache_key(req.lang, text)
     if key in _tts_cache:
         _tts_cache.move_to_end(key)
         return Response(content=_tts_cache[key], media_type="audio/mpeg", headers={"X-TTS-Engine": "cache"})
 
-    errors: List[str] = []
-    for engine in TTS_ENGINES:
-        try:
-            if engine == "gtts":
-                audio = await asyncio.wait_for(asyncio.to_thread(_tts_gtts, text, req.lang), timeout=15)
-            elif engine == "edge":
-                audio = await asyncio.wait_for(_tts_edge(text, req.lang), timeout=15)
-            else:
-                continue
-            if audio:
-                _tts_cache[key] = audio
-                while len(_tts_cache) > TTS_CACHE_MAX:
-                    _tts_cache.popitem(last=False)
-                return Response(content=audio, media_type="audio/mpeg", headers={"X-TTS-Engine": engine})
-        except Exception as exc:
-            errors.append(f"{engine}: {str(exc)[:120]}")
-    raise HTTPException(status_code=503, detail={"code": "tts_unavailable", "message": "; ".join(errors) or "no engine"})
+    audio, engine = await _synthesize_tts_bytes(text, req.lang)
+    _tts_cache_put(key, audio)
+    return Response(content=audio, media_type="audio/mpeg", headers={"X-TTS-Engine": engine})

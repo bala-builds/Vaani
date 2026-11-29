@@ -257,6 +257,16 @@
 
   async function understandTranscript(transcript) {
     const lang = state.lang;
+    const ruleParsed = parser.parseWithRules(transcript, lang);
+    if (
+      ruleParsed.action === "greet" ||
+      ruleParsed.action === "open_view" ||
+      ruleParsed.action === "set_theme" ||
+      ruleParsed.action === "open_app"
+    ) {
+      return { parsed: ruleParsed, engineLabel: t(lang, "engineRules") };
+    }
+
     if (lang === "en-IN") {
       try {
         const controller = new AbortController();
@@ -273,11 +283,8 @@
           if (data && data.engine === "needle" && data.parsed) {
             state.sidecarReady = true;
             updateEngineBadge();
-            if (data.parsed.action === "reject") {
-              const ruleFallback = parser.parseWithRules(transcript, lang);
-              if (ruleFallback.action !== "reject") {
-                return { parsed: ruleFallback, engineLabel: t(lang, "engineRules") };
-              }
+            if (data.parsed.action === "reject" && ruleParsed.action !== "reject") {
+              return { parsed: ruleParsed, engineLabel: t(lang, "engineRules") };
             }
             return { parsed: normalizeServerParsed(data.parsed), engineLabel: t(lang, "engineNeedle") };
           }
@@ -288,9 +295,8 @@
       }
     }
 
-    const parsed = parser.parseWithRules(transcript, lang);
     const engineLabel = lang === "en-IN" ? t(lang, "engineFallback") : t(lang, "engineRules");
-    return { parsed, engineLabel };
+    return { parsed: ruleParsed, engineLabel };
   }
 
   function addConfirmRow(container, label, value) {
@@ -482,6 +488,15 @@
       return;
     }
 
+    if (parsed.action === "query") {
+      state.pendingAction = null;
+      $("confirm-card").classList.add("hidden");
+      const reply = await runMemoryQuery(parsed, state.lang);
+      setVoiceState("stateIdle");
+      await showReply(reply, true, false);
+      return;
+    }
+
     state.pendingAction = parsed;
     $("confirm-engine").textContent = engineLabel;
     renderConfirmFields(parsed);
@@ -492,6 +507,28 @@
     $("confirm-card").scrollIntoView({ behavior: "smooth", block: "center" });
   }
 
+  async function runMemoryQuery(action, lang) {
+    const res = await db.queryMemory(action);
+    if (!res.found) {
+      return t(lang, "unknownAnswer");
+    }
+    if (res.type === "list") {
+      const listName = res.list.listKey === "grocery" ? t(lang, "groceryCanonicalName") : res.list.listDisplay;
+      return t(lang, "listAnswer", { list: listName, items: res.list.items.map((i) => i.text).join(", ") });
+    }
+    if (res.type === "tasks") {
+      const formatted = res.items.map((x) => {
+        const due = [x.dueDate, x.dueTime].filter(Boolean).join(" ");
+        return due ? `${x.description} (${due})` : x.description;
+      });
+      return t(lang, "tasksAnswer", { items: formatted.join(", ") });
+    }
+    if (res.type === "notes") {
+      return t(lang, "notesAnswer", { items: res.items.map((x) => x.content).join("; ") });
+    }
+    return t(lang, "generalAnswer", { items: res.items.join("; ") });
+  }
+
   async function executeConfirmedAction() {
     const action = state.pendingAction;
     if (!action) return;
@@ -500,23 +537,7 @@
     let undoable = false;
 
     if (action.action === "query") {
-      const res = await db.queryMemory(action);
-      if (!res.found) {
-        reply = t(lang, "unknownAnswer");
-      } else if (res.type === "list") {
-        const listName = res.list.listKey === "grocery" ? t(lang, "groceryCanonicalName") : res.list.listDisplay;
-        reply = t(lang, "listAnswer", { list: listName, items: res.list.items.map((i) => i.text).join(", ") });
-      } else if (res.type === "tasks") {
-        const formatted = res.items.map((x) => {
-          const due = [x.dueDate, x.dueTime].filter(Boolean).join(" ");
-          return due ? `${x.description} (${due})` : x.description;
-        });
-        reply = t(lang, "tasksAnswer", { items: formatted.join(", ") });
-      } else if (res.type === "notes") {
-        reply = t(lang, "notesAnswer", { items: res.items.map((x) => x.content).join("; ") });
-      } else {
-        reply = t(lang, "generalAnswer", { items: res.items.join("; ") });
-      }
+      reply = await runMemoryQuery(action, lang);
       setVoiceState("stateIdle");
     } else {
       setVoiceState("stateSaving");
