@@ -66,16 +66,28 @@ window.SpeechRecognition = MockRec;
 
     await page.goto(baseUrl, { waitUntil: "networkidle0" });
 
+    // Dismiss first-visit welcome & onboarding tour (and verify repeat visit skips them)
+    if (await page.$eval("#welcome-screen", (e) => !e.classList.contains("hidden"))) {
+      await page.click("#welcome-start-btn");
+      await page.waitForFunction(() => document.getElementById("welcome-screen").classList.contains("hidden"), { timeout: 2000 });
+    }
+    if (await page.$eval("#tour-tooltip", (e) => !e.classList.contains("hidden"))) {
+      await page.click("#tour-skip-btn");
+      assert(await page.$eval("#tour-tooltip", (e) => e.classList.contains("hidden")), "tour skipped");
+    }
+
     const say = async (text, lang) => {
+      const prevCount = await page.$$eval("#chat-thread .chat-msg.assistant", (els) => els.length);
       await page.select("#lang-select", lang);
       await page.evaluate((t) => { window.__script.text = t; }, text);
       await page.evaluate(() => document.getElementById("mic-btn").click());
       await new Promise((r) => setTimeout(r, 400));
       await page.waitForFunction(
-        () => !document.getElementById("mic-btn").classList.contains("listening") &&
+        (prev) => !document.getElementById("mic-btn").classList.contains("listening") &&
               (!document.getElementById("confirm-card").classList.contains("hidden") ||
-               !document.getElementById("reply-box").classList.contains("hidden")),
-        { timeout: 15000 }
+               document.querySelectorAll("#chat-thread .chat-msg.assistant").length > prev),
+        { timeout: 15000 },
+        prevCount
       );
     };
 
@@ -84,29 +96,26 @@ window.SpeechRecognition = MockRec;
     assert(await page.$eval("#confirm-card", (e) => !e.classList.contains("hidden")), "confirm card shown (hi)");
     assert((await page.evaluate(() => window.__langsUsed)).includes("hi-IN"), "recognizer used hi-IN");
     await page.screenshot({ path: `${OUT}/${name}-hindi-confirm.png` });
+    const prevAfterSave = await page.$$eval("#chat-thread .chat-msg.assistant", (els) => els.length);
     await page.evaluate(() => document.getElementById("confirm-btn").click());
-    await page.waitForFunction(() => !document.getElementById("reply-box").classList.contains("hidden"), { timeout: 5000 });
+    await page.waitForFunction(
+      (prev) => document.querySelectorAll("#chat-thread .chat-msg.assistant").length > prev,
+      { timeout: 5000 },
+      prevAfterSave
+    );
+    assert(await page.$eval("#reply-box", (e) => e.classList.contains("hidden")), "reply-box hidden to avoid duplicate");
 
     // 2. Cross-language ask-back in Telugu -> instant answer without confirm card
     await say("నా కిరాణా జాబితాలో ఏముంది", "te-IN");
     assert(await page.$eval("#confirm-card", (e) => e.classList.contains("hidden")), "query skips confirm card");
-    const crossReply = await page.$eval("#reply-text", (e) => e.textContent);
+    const crossReply = await page.$$eval("#chat-thread .chat-msg.assistant", (els) => els[els.length - 1].textContent);
     assert(crossReply.includes("दूध"), "cross-language ask-back includes दूध: " + crossReply);
     assert((await page.evaluate(() => window.__langsUsed)).includes("te-IN"), "recognizer used te-IN");
 
     // 3. Telugu voice question -> assistant answer
     await say("భారతదేశ రాజధాని ఏమిటి?", "te-IN");
-    await page.waitForFunction(
-      (prev) => {
-        const box = document.getElementById("reply-box");
-        const txt = document.getElementById("reply-text").textContent;
-        return !box.classList.contains("hidden") && txt.length > 5 && txt !== prev;
-      },
-      { timeout: 15000 },
-      crossReply
-    );
-    const teReply = await page.$eval("#reply-text", (e) => e.textContent);
-    assert(teReply.length > 5, "assistant reply shown (te)");
+    const teReply = await page.$$eval("#chat-thread .chat-msg.assistant", (els) => els[els.length - 1].textContent);
+    assert(teReply.length > 5 && teReply !== crossReply, "assistant reply shown (te)");
     await page.screenshot({ path: `${OUT}/${name}-telugu-answer.png` });
 
     // 4. Greeting -> instant reply without confirm card
@@ -115,10 +124,8 @@ window.SpeechRecognition = MockRec;
 
     // 5. English general question
     await say("What is the capital of France?", "en-IN");
-    await page.waitForFunction(
-      () => /Paris/i.test(document.getElementById("reply-text").textContent),
-      { timeout: 15000 }
-    );
+    const enReply = await page.$$eval("#chat-thread .chat-msg.assistant", (els) => els[els.length - 1].textContent);
+    assert(/Paris/i.test(enReply), "English assistant answer: " + enReply);
     await page.screenshot({ path: `${OUT}/${name}-english-answer.png` });
 
     // 6. Typed input path

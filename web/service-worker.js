@@ -1,4 +1,4 @@
-const CACHE_NAME = "vaani-shell-v18";
+const CACHE_NAME = "vaani-shell-v22";
 const SHELL_ASSETS = [
   "/",
   "/index.html",

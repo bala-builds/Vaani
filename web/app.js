@@ -30,6 +30,8 @@
   function setVoiceState(key) {
     const pill = $("voice-state-pill");
     if (pill) pill.textContent = t(state.lang, key);
+    const micBtn = $("mic-btn");
+    if (micBtn) micBtn.classList.toggle("processing", key === "stateProcessing");
   }
 
   function applyTheme(theme) {
@@ -112,6 +114,13 @@
       "new-chat-btn": "newChatBtn",
       "sessions-title": "chatHistoryTitle",
       "sessions-empty": "chatHistoryEmpty",
+      "welcome-tagline": "welcomeTagline",
+      "welcome-feat-1": "welcomeFeat1",
+      "welcome-feat-2": "welcomeFeat2",
+      "welcome-feat-3": "welcomeFeat3",
+      "welcome-feat-4": "welcomeFeat4",
+      "welcome-start-label": "welcomeStartBtn",
+      "tour-skip-btn": "tourSkipBtn",
       "notes-title": "notesTitle",
       "lists-title": "listsTitle",
       "tasks-title": "tasksTitle",
@@ -228,17 +237,15 @@
 
   async function showReply(message, shouldSpeak, allowUndo, overrideLang) {
     $("reply-text").textContent = message;
-    $("reply-box").classList.remove("hidden");
+    $("reply-box").classList.add("hidden");
     appendSessionTurn("assistant", message, overrideLang || state.lang);
     $("voice-mode-pill").classList.add("hidden");
-    $("reply-box").scrollIntoView({ behavior: "smooth", block: "center" });
     $("undo-btn").classList.toggle("hidden", !allowUndo);
 
     if (shouldSpeak) {
       const res = await speech.speakNatural(message, overrideLang || state.lang);
       if (!res.spoken) {
-        $("voice-mode-pill").textContent = t(state.lang, "textOnlyVoice");
-        $("voice-mode-pill").classList.remove("hidden");
+        showStatus(t(state.lang, "textOnlyVoice"), "info");
       }
     }
   }
@@ -1283,16 +1290,7 @@
       thread.classList.add("hidden");
       return;
     }
-    const replyVisible = !$("reply-box").classList.contains("hidden");
-    const msgsToRender =
-      replyVisible && active.messages[active.messages.length - 1].role === "assistant"
-        ? active.messages.slice(0, -1)
-        : active.messages;
-    if (msgsToRender.length === 0) {
-      thread.classList.add("hidden");
-      return;
-    }
-    msgsToRender.forEach((m) => {
+    active.messages.forEach((m) => {
       const bubble = document.createElement("div");
       bubble.className = "chat-msg " + (m.role === "user" ? "user" : "assistant");
       const roleEl = document.createElement("span");
@@ -1487,6 +1485,110 @@
     navigator.serviceWorker.register("/service-worker.js").catch(() => {});
   }
 
+  const WELCOME_DONE_KEY = "vaani_welcome_done_v1";
+  const TOUR_DONE_KEY = "vaani_tour_done_v1";
+
+  function initWelcomeAndTour() {
+    const welcomeEl = $("welcome-screen");
+    const tourEl = $("tour-tooltip");
+    if (!welcomeEl || !tourEl) return;
+
+    let welcomeDone = false;
+    let tourDone = false;
+    try {
+      welcomeDone = localStorage.getItem(WELCOME_DONE_KEY) === "1";
+      tourDone = localStorage.getItem(TOUR_DONE_KEY) === "1";
+    } catch (_) {}
+
+    let tourStep = 0;
+    let activeTarget = null;
+    const isMobile = window.innerWidth <= 900;
+    const steps = [
+      { sel: "#mic-btn", key: "tourStep1" },
+      { sel: "#lang-select", key: "tourStep2" },
+      { sel: ".composer-pill", key: "tourStep3" },
+      { sel: "#empty-state-hero", key: "tourStep4" },
+      { sel: isMobile ? "#mobile-history-btn" : "#left-sidebar", key: "tourStep5" },
+      { sel: "#drawer-toggle-btn", key: "tourStep6" }
+    ];
+
+    function endTour() {
+      try {
+        localStorage.setItem(TOUR_DONE_KEY, "1");
+      } catch (_) {}
+      if (activeTarget) {
+        activeTarget.classList.remove("tour-highlight");
+        activeTarget = null;
+      }
+      tourEl.classList.add("hidden");
+    }
+
+    function showTourStep(idx) {
+      try {
+        if (activeTarget) {
+          activeTarget.classList.remove("tour-highlight");
+          activeTarget = null;
+        }
+        if (idx >= steps.length) {
+          endTour();
+          return;
+        }
+        const step = steps[idx];
+        const target = document.querySelector(step.sel);
+        if (!target) {
+          endTour();
+          return;
+        }
+        activeTarget = target;
+        target.classList.add("tour-highlight");
+        if ($("tour-progress")) $("tour-progress").textContent = `${idx + 1} / ${steps.length}`;
+        $("tour-text").textContent = t(state.lang, step.key);
+        $("tour-next-btn").textContent = idx === steps.length - 1 ? t(state.lang, "tourDoneBtn") : t(state.lang, "tourNextBtn");
+        tourEl.classList.remove("hidden");
+
+        const rect = target.getBoundingClientRect();
+        const tipW = Math.min(320, window.innerWidth - 24);
+        const left = Math.max(12, Math.min(window.innerWidth - tipW - 12, rect.left + rect.width / 2 - tipW / 2));
+        const belowTop = rect.bottom + 12;
+        const top = belowTop + 130 < window.innerHeight ? belowTop : Math.max(12, rect.top - 135);
+        tourEl.style.left = `${left}px`;
+        tourEl.style.top = `${top}px`;
+      } catch (_) {
+        endTour();
+      }
+    }
+
+    const startWelcome = () => {
+      try {
+        localStorage.setItem(WELCOME_DONE_KEY, "1");
+      } catch (_) {}
+      welcomeEl.classList.add("welcome-exit");
+      setTimeout(() => {
+        welcomeEl.classList.add("hidden");
+        welcomeEl.classList.remove("welcome-exit");
+        if (!tourDone) {
+          tourStep = 0;
+          showTourStep(0);
+        }
+      }, 220);
+    };
+
+    $("tour-skip-btn").addEventListener("click", endTour);
+    $("tour-next-btn").addEventListener("click", () => {
+      tourStep += 1;
+      showTourStep(tourStep);
+    });
+
+    $("welcome-start-btn").addEventListener("click", startWelcome);
+    if ($("welcome-nav-btn")) $("welcome-nav-btn").addEventListener("click", startWelcome);
+
+    if (!welcomeDone) {
+      welcomeEl.classList.remove("hidden");
+    } else if (!tourDone) {
+      showTourStep(0);
+    }
+  }
+
   ensureActiveSession();
   applyTheme(state.theme);
   applyTranslations();
@@ -1496,4 +1598,5 @@
   updateOfflineBanner();
   refreshAllViews();
   checkSidecarHealth();
+  initWelcomeAndTour();
 })();
