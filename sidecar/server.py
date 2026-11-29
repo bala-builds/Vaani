@@ -42,23 +42,33 @@ app.add_middleware(
 # Defaults are free-tier models listed at https://aistudio.google.com/docs/models
 GEMINI_MODELS = [
     m.strip()
-    for m in os.environ.get("GEMINI_MODELS", "gemini-3.5-flash-lite,gemini-2.5-flash,gemini-3.8-flash").split(",")
+    for m in os.environ.get("GEMINI_MODELS", "gemini-3.5-flash-lite,gemini-3.8-flash").split(",")
+    if m.strip()
+]
+GEMINI_SEARCH_MODELS = [
+    m.strip()
+    for m in os.environ.get(
+        "GEMINI_SEARCH_MODELS",
+        "gemini-3-flash-preview,gemini-3.5-flash-lite,gemini-2.5-flash",
+    ).split(",")
     if m.strip()
 ]
 
 LANG_META = {
-    "en-IN": {
-        "name": "English",
-        "unknown": "I do not have that.",
-    },
-    "hi-IN": {
-        "name": "Hindi (Devanagari script)",
-        "unknown": "मेरे पास वह जानकारी नहीं है।",
-    },
-    "te-IN": {
-        "name": "Telugu (Telugu script)",
-        "unknown": "నా దగ్గర ఆ సమాచారం లేదు.",
-    },
+    "en-IN": {"name": "English", "unknown": "I do not have that."},
+    "hi-IN": {"name": "Hindi (Devanagari script)", "unknown": "मेरे पास वह जानकारी नहीं है।"},
+    "te-IN": {"name": "Telugu (Telugu script)", "unknown": "నా దగ్గర ఆ సమాచారం లేదు."},
+    "ta-IN": {"name": "Tamil (Tamil script)", "unknown": "என்னிடம் அந்த தகவல் இல்லை."},
+    "kn-IN": {"name": "Kannada (Kannada script)", "unknown": "ನನ್ನ ಬಳಿ ಆ ಮಾಹಿತಿ ಇಲ್ಲ."},
+    "ml-IN": {"name": "Malayalam (Malayalam script)", "unknown": "എന്റെ പക്കൽ ആ വിവരം ഇല്ല."},
+    "mr-IN": {"name": "Marathi (Devanagari script)", "unknown": "माझ्याकडे ती माहिती नाही."},
+    "bn-IN": {"name": "Bengali (Bengali script)", "unknown": "আমার কাছে সেই তথ্য নেই।"},
+    "gu-IN": {"name": "Gujarati (Gujarati script)", "unknown": "મારી પાસે તે માહિતી નથી."},
+    "pa-IN": {"name": "Punjabi (Gurmukhi script)", "unknown": "ਮੇਰੇ ਕੋਲ ਇਹ ਜਾਣਕਾਰੀ ਨਹੀਂ ਹੈ।"},
+    "or-IN": {"name": "Odia (Odia script)", "unknown": "ମୋ ପାଖରେ ସେହି ସୂଚନା ନାହିଁ।"},
+    "as-IN": {"name": "Assamese (Assamese script)", "unknown": "মোৰ ওচৰত সেই তথ্য নাই।"},
+    "ur-IN": {"name": "Urdu (Urdu script)", "unknown": "میرے پاس وہ معلومات نہیں ہیں۔"},
+    "ne-IN": {"name": "Nepali (Devanagari script)", "unknown": "मसँग त्यो जानकारी छैन।"},
 }
 
 
@@ -82,6 +92,7 @@ class ChatRequest(BaseModel):
     question: str
     lang: str = "en-IN"
     history: List[ChatTurn] = []
+    detailed: bool = False
 
 
 class TTSRequest(BaseModel):
@@ -216,10 +227,12 @@ async def _prewarm_tts():
 def health():
     agent = get_agent()
     gemini = get_gemini_client()
+    eleven = get_eleven_client()
     return {
         "status": "ok",
         "tts_engines": TTS_ENGINES,
         "tts_ready": True,
+        "stt_ready": eleven is not None,
         "tool_engine": "cactus-needle-3",
         "answer_engine": GEMINI_MODELS[0] if GEMINI_MODELS else None,
         "needle_ready": agent is not None,
@@ -228,6 +241,22 @@ def health():
         "needle_error": _agent_error,
         "gemini_error": _gemini_error,
     }
+
+
+@app.get("/scribe-token")
+def create_scribe_token():
+    """Issue a short-lived single-use token for ElevenLabs Scribe v3 realtime STT."""
+    client = get_eleven_client()
+    if client is None:
+        raise HTTPException(
+            status_code=503,
+            detail={"code": "no_key", "message": "ELEVENLABS_API_KEY is not configured"},
+        )
+    try:
+        tok = client.tokens.single_use.create("realtime_scribe")
+        return {"token": tok.token}
+    except Exception as exc:
+        raise HTTPException(status_code=503, detail={"code": "scribe_error", "message": str(exc)[:200]})
 
 
 @app.post("/parse")
@@ -325,40 +354,52 @@ _LIVE_SEARCH_RE = re.compile(
 )
 
 
-def _gemini_search_generate(system_instruction: str, contents: Any) -> Optional[Dict[str, str]]:
-    """Run Gemini 2.5 Flash with live Google Search grounding (requires v1beta)."""
+def _gemini_search_generate(
+    system_instruction: str, contents: Any, max_output_tokens: int = 500
+) -> Optional[Dict[str, str]]:
+    """Run Gemini with live Google Search grounding (requires v1beta)."""
     api_key = os.environ.get("GEMINI_API_KEY", "").strip()
     if not GENAI_AVAILABLE or not api_key:
         return None
-    try:
-        from google.genai import types as genai_types
+    from google.genai import types as genai_types
 
-        search_client = genai.Client(
-            api_key=api_key,
-            http_options={"api_version": "v1beta", "timeout": 12000},
-        )
-        resp = search_client.models.generate_content(
-            model="gemini-2.5-flash",
-            contents=contents,
-            config=genai_types.GenerateContentConfig(
-                system_instruction=system_instruction,
-                tools=[genai_types.Tool(google_search=genai_types.GoogleSearch())],
-                thinking_config=genai_types.ThinkingConfig(thinking_budget=0),
-                max_output_tokens=160,
-            ),
-        )
-        text = (getattr(resp, "text", None) or "").strip()
-        if text:
-            return {"engine": "gemini-2.5-flash+search", "answer": text}
-    except Exception:
-        return None
+    search_client = genai.Client(
+        api_key=api_key,
+        http_options={"api_version": "v1beta", "timeout": 12000},
+    )
+    for model_name in GEMINI_SEARCH_MODELS:
+        try:
+            cfg_kwargs: Dict[str, Any] = {
+                "system_instruction": system_instruction,
+                "tools": [genai_types.Tool(google_search=genai_types.GoogleSearch())],
+                "max_output_tokens": max_output_tokens,
+            }
+            if "2.5" in model_name:
+                cfg_kwargs["thinking_config"] = genai_types.ThinkingConfig(thinking_budget=0)
+            resp = search_client.models.generate_content(
+                model=model_name,
+                contents=contents,
+                config=genai_types.GenerateContentConfig(**cfg_kwargs),
+            )
+            text = (getattr(resp, "text", None) or "").strip()
+            if text:
+                return {"engine": f"{model_name}+search", "answer": text}
+        except Exception:
+            continue
     return None
 
 
-def _gemini_generate(system_instruction: str, contents: Any, use_search: bool = False) -> Dict[str, str]:
+def _gemini_generate(
+    system_instruction: str,
+    contents: Any,
+    use_search: bool = False,
+    max_output_tokens: int = 400,
+) -> Dict[str, str]:
     """Call Gemini with the configured models, in order. Raises HTTPException with a machine-readable code."""
     if use_search:
-        searched = _gemini_search_generate(system_instruction, contents)
+        searched = _gemini_search_generate(
+            system_instruction, contents, max_output_tokens=max(max_output_tokens, 500)
+        )
         if searched:
             return searched
 
@@ -395,7 +436,7 @@ def _gemini_generate(system_instruction: str, contents: Any, use_search: bool = 
                 contents=contents,
                 config=genai_types.GenerateContentConfig(
                     system_instruction=system_instruction,
-                    max_output_tokens=100,
+                    max_output_tokens=max_output_tokens,
                 ),
             )
             text = (getattr(resp, "text", None) or "").strip()
@@ -433,6 +474,12 @@ def generate_answer(req: AnswerRequest):
     return _gemini_generate(system_instruction, prompt)
 
 
+_DETAIL_RE = re.compile(
+    r"\b(explain|in detail|elaborate|step by step)\b|विस्तार से|समझाओ|వివరంగా|వివరించు",
+    re.IGNORECASE,
+)
+
+
 @app.post("/chat")
 def assistant_chat(req: ChatRequest):
     """General assistant: answers any question in the user's selected language (Gemini)."""
@@ -440,13 +487,19 @@ def assistant_chat(req: ChatRequest):
     if not question:
         raise HTTPException(status_code=400, detail="Empty question")
     meta = LANG_META.get(req.lang, LANG_META["en-IN"])
+    detailed = bool(req.detailed or _DETAIL_RE.search(question))
+    length_rule = (
+        "Give a clear, detailed explanation in 4-6 plain sentences; "
+        if detailed
+        else "Give a direct, complete answer. Keep it short and natural for voice playback (1-2 concise sentences unless the user asks for details); "
+    )
 
     system_instruction = (
         "You are Vaani, a capable, friendly and honest voice-first AI assistant for people in India. "
         "Your specialties are voice-first personal memory (saving and searching notes, named lists like Grocery, and tasks or reminders with due times) in English, Hindi, and Telugu with confirm-before-save, plus answering general questions and searching the live internet via Google Search for real-time weather, news, scores, and prices. "
         "Answer any question: general knowledge, explanations, maths, writing, planning, advice, coding help, translation, and live information. "
-        f"Reply in {meta['name']} unless the user clearly asks for another language. "
-        "Give a direct, complete answer. Keep it short and natural for voice playback (1-2 concise sentences unless the user asks for details); "
+        f"IMPORTANT: Always reply in {meta['name']} matching the language of the latest user message, even if earlier turns in the conversation were in another language. "
+        f"{length_rule}"
         "use plain sentences, no markdown, no bullet symbols, no emojis. "
         "Never claim to have saved or changed anything: saving notes, lists and tasks is done by the app after the user confirms."
     )
@@ -458,7 +511,14 @@ def assistant_chat(req: ChatRequest):
         contents: Any = flat
     else:
         contents = question
-    return _gemini_generate(system_instruction, contents, use_search=bool(_LIVE_SEARCH_RE.search(question)))
+    use_search = bool(_LIVE_SEARCH_RE.search(question))
+    token_cap = (900 if use_search else 800) if detailed else (500 if use_search else 400)
+    return _gemini_generate(
+        system_instruction,
+        contents,
+        use_search=use_search,
+        max_output_tokens=token_cap,
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -469,11 +529,55 @@ def assistant_chat(req: ChatRequest):
 # ---------------------------------------------------------------------------
 TTS_ENGINES = [e.strip() for e in os.environ.get("TTS_ENGINES", "edge,gtts").split(",") if e.strip()]
 
-GTTS_LANG = {"en-IN": ("en", "co.in"), "hi-IN": ("hi", "co.in"), "te-IN": ("te", "co.in")}
+ELEVENLABS_VOICE_ID = os.environ.get("ELEVENLABS_VOICE_ID", "EXAVITQu4vr4xnSDxMaL")  # Sarah (pre-made)
+ELEVENLABS_MODEL_BY_LANG = {
+    "en-IN": "eleven_flash_v2_5",
+    "hi-IN": "eleven_flash_v2_5",
+    "te-IN": "eleven_v4",
+}
+_eleven_client: Optional[Any] = None
+
+
+def get_eleven_client():
+    global _eleven_client
+    api_key = os.environ.get("ELEVENLABS_API_KEY", "").strip()
+    if not api_key:
+        return None
+    if _eleven_client is not None:
+        return _eleven_client
+    try:
+        from elevenlabs import ElevenLabs
+
+        _eleven_client = ElevenLabs(api_key=api_key)
+        return _eleven_client
+    except Exception:
+        return None
+
+GTTS_LANG = {
+    "en-IN": ("en", "co.in"),
+    "hi-IN": ("hi", "co.in"),
+    "te-IN": ("te", "co.in"),
+    "ta-IN": ("ta", "co.in"),
+    "kn-IN": ("kn", "co.in"),
+    "ml-IN": ("ml", "co.in"),
+    "mr-IN": ("mr", "co.in"),
+    "bn-IN": ("bn", "co.in"),
+    "gu-IN": ("gu", "co.in"),
+    "pa-IN": ("pa", "co.in"),
+    "ur-IN": ("ur", "co.in"),
+    "ne-IN": ("ne", "co.in"),
+}
 EDGE_VOICE = {
     "en-IN": "en-IN-NeerjaExpressiveNeural",
     "hi-IN": "hi-IN-SwaraNeural",
     "te-IN": "te-IN-ShrutiNeural",
+    "ta-IN": "ta-IN-PallaviNeural",
+    "kn-IN": "kn-IN-SapnaNeural",
+    "ml-IN": "ml-IN-SobhanaNeural",
+    "mr-IN": "mr-IN-AarohiNeural",
+    "bn-IN": "bn-IN-TanishaaNeural",
+    "gu-IN": "gu-IN-DhwaniNeural",
+    "ur-IN": "ur-IN-GulNeural",
 }
 _tts_cache: "OrderedDict[str, bytes]" = OrderedDict()
 TTS_CACHE_MAX = 64
@@ -483,6 +587,19 @@ def _clean_for_speech(text: str) -> str:
     text = re.sub(r"https?://\S+", "", text)
     text = re.sub(r"[*_`#>]+", "", text)
     return re.sub(r"\s+", " ", text).strip()[:1800]
+
+
+def _tts_elevenlabs(text: str, lang: str) -> bytes:
+    client = get_eleven_client()
+    if client is None:
+        raise RuntimeError("ELEVENLABS_API_KEY is not configured")
+    model_id = ELEVENLABS_MODEL_BY_LANG.get(lang, "eleven_flash_v2_5")
+    audio_iter = client.text_to_speech.convert(
+        text=text,
+        voice_id=ELEVENLABS_VOICE_ID,
+        model_id=model_id,
+    )
+    return b"".join(chunk for chunk in audio_iter if chunk)
 
 
 def _tts_gtts(text: str, lang: str) -> bytes:
@@ -497,7 +614,9 @@ def _tts_gtts(text: str, lang: str) -> bytes:
 async def _tts_edge(text: str, lang: str) -> bytes:
     import edge_tts
 
-    voice = EDGE_VOICE.get(lang, EDGE_VOICE["en-IN"])
+    voice = EDGE_VOICE.get(lang)
+    if not voice:
+        return b""
     out = bytearray()
     async for chunk in edge_tts.Communicate(text, voice).stream():
         if chunk.get("type") == "audio":
@@ -521,7 +640,9 @@ async def _synthesize_tts_bytes(text: str, lang: str, skip_engines: Optional[set
         if skip_engines and engine in skip_engines:
             continue
         try:
-            if engine == "gtts":
+            if engine == "elevenlabs":
+                audio = await asyncio.wait_for(asyncio.to_thread(_tts_elevenlabs, text, lang), timeout=15)
+            elif engine == "gtts":
                 audio = await asyncio.wait_for(asyncio.to_thread(_tts_gtts, text, lang), timeout=15)
             elif engine == "edge":
                 audio = await asyncio.wait_for(_tts_edge(text, lang), timeout=15)
@@ -546,10 +667,38 @@ async def stream_speech(text: str = Query(...), lang: str = Query("en-IN")):
         _tts_cache.move_to_end(key)
         return Response(content=_tts_cache[key], media_type="audio/mpeg", headers={"X-TTS-Engine": "cache"})
 
-    if TTS_ENGINES and TTS_ENGINES[0] == "edge":
+    if TTS_ENGINES and TTS_ENGINES[0] == "elevenlabs":
+        client = get_eleven_client()
+        if client is not None:
+            model_id = ELEVENLABS_MODEL_BY_LANG.get(lang, "eleven_flash_v2_5")
+            try:
+                stream_iter = client.text_to_speech.stream(
+                    text=cleaned,
+                    voice_id=ELEVENLABS_VOICE_ID,
+                    model_id=model_id,
+                )
+                first_chunk = next((c for c in stream_iter if c), None)
+                if first_chunk:
+                    def eleven_gen():
+                        buf = bytearray(first_chunk)
+                        yield first_chunk
+                        try:
+                            for chunk in stream_iter:
+                                if chunk:
+                                    buf.extend(chunk)
+                                    yield chunk
+                        finally:
+                            if buf:
+                                _tts_cache_put(key, bytes(buf))
+
+                    return StreamingResponse(eleven_gen(), media_type="audio/mpeg", headers={"X-TTS-Engine": "elevenlabs"})
+            except Exception:
+                pass
+
+    if TTS_ENGINES and TTS_ENGINES[0] == "edge" and lang in EDGE_VOICE:
         import edge_tts
 
-        voice = EDGE_VOICE.get(lang, EDGE_VOICE["en-IN"])
+        voice = EDGE_VOICE[lang]
         comm = edge_tts.Communicate(cleaned, voice)
         stream_iter = comm.stream().__aiter__()
         first_chunk = None

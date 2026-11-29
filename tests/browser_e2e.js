@@ -2,72 +2,144 @@
 // A real microphone/speech service cannot run in headless Chrome, so SpeechRecognition is replaced
 // by a scripted mock that emits interim + final results like Chrome does. Everything after the
 // transcript (parser, confirm card, IndexedDB, /api/chat, /api/tts, audio playback) is real.
-const puppeteer = require("puppeteer-core");
+const fs = require("fs");
 const assert = require("assert");
+const puppeteer = require("puppeteer-core");
+
 const OUT = process.env.SHOTS || "/tmp/shots";
-require("fs").mkdirSync(OUT, { recursive: true });
+fs.mkdirSync(OUT, { recursive: true });
+
+function resolveChromePath() {
+  if (process.env.CHROME_PATH) return process.env.CHROME_PATH;
+  const candidates = [
+    "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
+    "/usr/bin/google-chrome",
+    "/usr/bin/chromium",
+  ];
+  return candidates.find((p) => fs.existsSync(p)) || candidates[0];
+}
+
 const MOCK = `
 window.__langsUsed = [];
 window.__script = { text: "" };
 class MockRec {
-  constructor(){ this.lang=""; }
-  start(){ window.__langsUsed.push(this.lang); setTimeout(()=>{ this.onstart&&this.onstart();
-    const words=window.__script.text.split(" ");
-    const mk=(txt,fin)=>({length:1,0:{length:1,0:{transcript:txt},isFinal:fin},}); 
-    setTimeout(()=>{ const r=[{isFinal:false,length:1,0:{transcript:words.slice(0,2).join(" ")}}]; this.onresult&&this.onresult({results:r}); },100);
-    setTimeout(()=>{ const r=[{isFinal:true,length:1,0:{transcript:window.__script.text}}]; this.onresult&&this.onresult({results:r}); },250);
-  },50); }
-  stop(){ setTimeout(()=>{ this.onend&&this.onend(); },30); }
+  constructor() { this.lang = ""; }
+  start() {
+    window.__langsUsed.push(this.lang);
+    setTimeout(() => {
+      this.onstart && this.onstart();
+      const words = window.__script.text.split(" ");
+      setTimeout(() => {
+        const r = [{ isFinal: false, length: 1, 0: { transcript: words.slice(0, 2).join(" ") } }];
+        this.onresult && this.onresult({ results: r });
+      }, 100);
+      setTimeout(() => {
+        const r = [{ isFinal: true, length: 1, 0: { transcript: window.__script.text } }];
+        this.onresult && this.onresult({ results: r });
+      }, 250);
+    }, 50);
+  }
+  stop() { setTimeout(() => { this.onend && this.onend(); }, 30); }
 }
 window.SpeechRecognition = MockRec;
 `;
+
 (async () => {
-  const browser = await puppeteer.launch({ executablePath: "/usr/bin/google-chrome", headless: "new", args: ["--no-sandbox", "--autoplay-policy=document-user-activation-required"] });
+  const browser = await puppeteer.launch({
+    executablePath: resolveChromePath(),
+    headless: "new",
+    args: ["--no-sandbox", "--autoplay-policy=document-user-activation-required"],
+  });
+  const baseUrl = "http://localhost:" + (process.env.PORT || 8080) + "/";
   const results = [];
+
   for (const [name, w, h, mobile] of [["mobile", 390, 844, true], ["desktop", 1280, 800, false]]) {
     const page = await browser.newPage();
     await page.setViewport({ width: w, height: h, isMobile: mobile, hasTouch: mobile, deviceScaleFactor: 2 });
     await page.evaluateOnNewDocument(MOCK);
-    const errs = []; page.on("pageerror", (e) => errs.push(String(e)));
-    await page.goto("http://localhost:"+(process.env.PORT||8080)+"/", { waitUntil: "networkidle0" });
+
+    const errs = [];
+    page.on("pageerror", (e) => errs.push("pageerror: " + String(e)));
+    page.on("console", (msg) => {
+      if (msg.type() === "error") errs.push("console.error: " + msg.text());
+    });
+
+    await page.goto(baseUrl, { waitUntil: "networkidle0" });
+
     const say = async (text, lang) => {
       await page.select("#lang-select", lang);
       await page.evaluate((t) => { window.__script.text = t; }, text);
-      await page.click("#mic-btn");
-      await new Promise((r) => setTimeout(r, 900));
+      await page.evaluate(() => document.getElementById("mic-btn").click());
+      await new Promise((r) => setTimeout(r, 400));
+      await page.waitForFunction(
+        () => !document.getElementById("mic-btn").classList.contains("listening") &&
+              (!document.getElementById("confirm-card").classList.contains("hidden") ||
+               !document.getElementById("reply-box").classList.contains("hidden")),
+        { timeout: 15000 }
+      );
     };
+
     // 1. Hindi voice -> confirm card -> save
     await say("किराने की लिस्ट में दूध जोड़ो", "hi-IN");
     assert(await page.$eval("#confirm-card", (e) => !e.classList.contains("hidden")), "confirm card shown (hi)");
     assert((await page.evaluate(() => window.__langsUsed)).includes("hi-IN"), "recognizer used hi-IN");
     await page.screenshot({ path: `${OUT}/${name}-hindi-confirm.png` });
-    await page.evaluate(()=>document.getElementById("confirm-btn").click()); await new Promise((r) => setTimeout(r, 500));
-    // 2. Telugu voice question -> assistant answer (stub) and natural audio
-    await say("భారతదేశ రాజధాని ఏమిటి?", "te-IN");
-    await new Promise((r) => setTimeout(r, 2500));
-    const reply = await page.$eval("#reply-text", (e) => e.textContent);
-    assert(reply.length > 5, "assistant reply shown (te)");
+    await page.evaluate(() => document.getElementById("confirm-btn").click());
+    await page.waitForFunction(() => !document.getElementById("reply-box").classList.contains("hidden"), { timeout: 5000 });
+
+    // 2. Cross-language ask-back in Telugu -> instant answer without confirm card
+    await say("నా కిరాణా జాబితాలో ఏముంది", "te-IN");
+    assert(await page.$eval("#confirm-card", (e) => e.classList.contains("hidden")), "query skips confirm card");
+    const crossReply = await page.$eval("#reply-text", (e) => e.textContent);
+    assert(crossReply.includes("दूध"), "cross-language ask-back includes दूध: " + crossReply);
     assert((await page.evaluate(() => window.__langsUsed)).includes("te-IN"), "recognizer used te-IN");
-    const audioState = await page.evaluate(() => { const a = [...document.querySelectorAll("audio")]; return null; });
+
+    // 3. Telugu voice question -> assistant answer
+    await say("భారతదేశ రాజధాని ఏమిటి?", "te-IN");
+    await page.waitForFunction(
+      (prev) => {
+        const box = document.getElementById("reply-box");
+        const txt = document.getElementById("reply-text").textContent;
+        return !box.classList.contains("hidden") && txt.length > 5 && txt !== prev;
+      },
+      { timeout: 15000 },
+      crossReply
+    );
+    const teReply = await page.$eval("#reply-text", (e) => e.textContent);
+    assert(teReply.length > 5, "assistant reply shown (te)");
     await page.screenshot({ path: `${OUT}/${name}-telugu-answer.png` });
-    // 3. English general question
+
+    // 4. Greeting -> instant reply without confirm card
+    await say("hello", "en-IN");
+    assert(await page.$eval("#confirm-card", (e) => e.classList.contains("hidden")), "greeting skips confirm card");
+
+    // 5. English general question
     await say("What is the capital of France?", "en-IN");
-    await new Promise((r) => setTimeout(r, 2500));
-    const en = await page.$eval("#reply-text", (e) => e.textContent);
-    assert(/Paris/.test(en), "English assistant answer: " + en);
+    await page.waitForFunction(
+      () => /Paris/i.test(document.getElementById("reply-text").textContent),
+      { timeout: 15000 }
+    );
     await page.screenshot({ path: `${OUT}/${name}-english-answer.png` });
-    // 4. Typed input path
+
+    // 6. Typed input path
     await page.select("#lang-select", "en-IN");
-    await page.type("#text-input", "Add rice to my grocery list"); await page.keyboard.press("Enter");
-    await new Promise((r) => setTimeout(r, 800));
+    await page.type("#text-input", "Add rice to my grocery list");
+    await page.keyboard.press("Enter");
+    await page.waitForFunction(() => !document.getElementById("confirm-card").classList.contains("hidden"), { timeout: 5000 });
     assert(await page.$eval("#confirm-card", (e) => !e.classList.contains("hidden")), "typed command -> confirm card");
-    // 5. horizontal overflow check
+
+    // 7. Horizontal overflow & console error check
     const overflow = await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth + 1);
     assert(!overflow, "no horizontal overflow at " + w);
-    assert.deepStrictEqual(errs, [], "no page errors");
+    assert.deepStrictEqual(errs, [], "no page/console errors: " + errs.join("; "));
+
     results.push(name + " OK");
     await page.close();
   }
+
   console.log(results.join("\n"));
   await browser.close();
-})().catch((e) => { console.error("FAIL", e.message); process.exit(1); });
+})().catch((e) => {
+  console.error("FAIL", e.message);
+  process.exit(1);
+});

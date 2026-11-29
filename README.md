@@ -36,17 +36,20 @@ Open **http://localhost:8080** in **Google Chrome**. No secret keys are required
 
 ### Environment variables
 
-| Variable | Required? | What it does |
-| --- | --- | --- |
-| `GEMINI_API_KEY` | Optional | Turns on the **ask-anything assistant** (any general question, answered in your language) and grounded answers over your saved records. Create a free key at https://aistudio.google.com (Get API key), then run `GEMINI_API_KEY=your_key docker compose up --build`, or put it in a git-ignored `.env` file next to `docker-compose.yml`. **Never commit it.** Without it, the app says so plainly in the UI and everything else keeps working. |
-| `GEMINI_MODELS` | Optional | Comma-separated Gemini model IDs tried in order. Default: `gemini-3.8-flash,gemini-3.5-flash-lite` (free-tier models, see https://aistudio.google.com/docs/models). |
-| `TTS_ENGINES` | Optional | Voice engine order. Default `gtts,edge`: Google voice (gTTS) first, Microsoft neural voices (edge-tts) if that fails. |
+| Variable | Required? | Default | What it does |
+| --- | --- | --- | --- |
+| `GEMINI_API_KEY` | Optional | — | Turns on the **ask-anything assistant** (general questions + live Google Search grounding) and grounded answers over your saved records. Create a free key at https://aistudio.google.com, then run `GEMINI_API_KEY=your_key docker compose up --build` or put it in a git-ignored `.env` file. Without it, saving/searching still works and the UI says a key is needed for general Q&A. |
+| `GEMINI_MODELS` | Optional | `gemini-3.5-flash-lite,gemini-3.8-flash` | Comma-separated Gemini model IDs tried in order for general Q&A and grounded memory answers. |
+| `GEMINI_SEARCH_MODELS` | Optional | `gemini-3-flash-preview,gemini-3.5-flash-lite,gemini-2.5-flash` | Comma-separated Gemini model IDs tried in order on `v1beta` with Google Search grounding for live questions (weather, news, scores, prices). |
+| `TTS_ENGINES` | Optional | `edge,gtts` | Voice engine order. Defaults to Microsoft neural voices (`edge-tts`) first, then Google Translate voice (`gTTS`). Add `elevenlabs` first (`elevenlabs,edge,gtts`) if using `ELEVENLABS_API_KEY`. |
+| `ELEVENLABS_API_KEY` | Optional | — | Enables ElevenLabs TTS when `elevenlabs` is included in `TTS_ENGINES`. |
+| `ELEVENLABS_VOICE_ID` | Optional | `EXAVITQu4vr4xnSDxMaL` | Pre-made ElevenLabs voice ID used when `elevenlabs` is active. |
 
 ### Voices and the assistant
 
-- **Natural voice, no key:** replies are spoken through the sidecar's `/api/tts` using **gTTS** (Google Translate voice) for English (India), Hindi and Telugu, with **edge-tts** as an automatic second route. Both are unofficial free endpoints with no uptime guarantee; if the sidecar is unreachable the browser's own voice is used as a last resort and the UI says "text-only" when no voice exists.
-- **Ask anything:** questions that are not a note, list or task command go to Gemini (`/api/chat`). Saving still always goes through the confirm card. The assistant never saves anything by itself.
-- **Speech recognition:** Chrome's Web Speech API with `en-IN`, `hi-IN`, `te-IN`. You see your words live while speaking, and errors appear in the selected language. Typing is always available below the mic.
+- **Natural voice, no key:** replies are spoken through the sidecar's streaming `/api/tts` using **`edge-tts`** (Microsoft neural voices: `en-IN-NeerjaExpressiveNeural`, `hi-IN-SwaraNeural`, `te-IN-ShrutiNeural`) first, with **`gTTS`** as an automatic fallback. Both `edge-tts` and `gTTS` are unofficial free routes with no uptime guarantee. There is **no browser `speechSynthesis` fallback**—if TTS endpoints are unavailable, the text reply stays visible with a clear translated text-only notice.
+- **Ask anything + live search:** questions that are not a note, list, task, greeting, or navigation command go to Gemini (`/api/chat`). Live queries (weather, news, prices, scores, today/latest) use Google Search grounding. Saving still always goes through the confirm card—the assistant never saves anything by itself.
+- **Speech recognition:** Chrome's Web Speech API with `en-IN` (800ms silence cutoff), `hi-IN`, and `te-IN` (1200ms silence cutoff), preserving captured interim text. Typing is always available below the mic.
 
 ## Run Tests
 

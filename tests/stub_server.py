@@ -7,7 +7,7 @@ import server
 import uvicorn
 
 
-def fake(system_instruction, contents):
+def fake(system_instruction, contents, **kwargs):
     q = contents if isinstance(contents, str) else str(contents)
     return {"engine": "stub", "answer": "Paris is the capital of France." if "France" in q else "This is a stub answer for testing."}
 

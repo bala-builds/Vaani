@@ -8,7 +8,7 @@
 
   const state = {
     lang: localStorage.getItem("vaani_lang") || "en-IN",
-    theme: localStorage.getItem("vaani_theme") || "system",
+    theme: localStorage.getItem("vaani_theme") || "dark",
     activeView: "home",
     listening: false,
     recognition: null,
@@ -36,19 +36,21 @@
     state.theme = theme;
     localStorage.setItem("vaani_theme", theme);
     document.documentElement.setAttribute("data-theme", theme);
-    document.querySelectorAll("[data-theme-choice]").forEach((btn) => {
-      btn.classList.toggle("active", btn.dataset.themeChoice === theme);
+    document.querySelectorAll(".theme-btn").forEach((btn) => {
+      btn.classList.toggle("active", btn.dataset.theme === theme);
     });
   }
 
   function switchView(viewName) {
     state.activeView = viewName;
-    document.querySelectorAll(".view-section").forEach((sec) => {
+    document.querySelectorAll(".view-panel").forEach((sec) => {
       sec.classList.toggle("hidden", sec.id !== `view-${viewName}`);
     });
     document.querySelectorAll("[data-view]").forEach((btn) => {
       btn.classList.toggle("active", btn.dataset.view === viewName);
     });
+    const shell = $("app-shell");
+    if (shell) shell.classList.remove("sidebar-mobile-open");
     if (viewName === "memory") renderSearchResults();
   }
 
@@ -107,6 +109,9 @@
       "cancel-btn": "cancelBtn",
       "reply-title": "replyLabel",
       "undo-btn": "undoBtn",
+      "new-chat-btn": "newChatBtn",
+      "sessions-title": "chatHistoryTitle",
+      "sessions-empty": "chatHistoryEmpty",
       "notes-title": "notesTitle",
       "lists-title": "listsTitle",
       "tasks-title": "tasksTitle",
@@ -180,6 +185,9 @@
         const data = await res.json();
         state.sidecarReady = Boolean(data.needle_ready);
         state.geminiReady = Boolean(data.gemini_ready);
+        if (speech.setScribeEnabled) {
+          speech.setScribeEnabled(Boolean(data.stt_ready));
+        }
       } else {
         state.sidecarReady = false;
         state.geminiReady = null;
@@ -218,7 +226,8 @@
     $("status-banner").classList.add("hidden");
   }
 
-  async function showReply(message, shouldSpeak, allowUndo) {
+  async function showReply(message, shouldSpeak, allowUndo, overrideLang) {
+    appendSessionTurn("assistant", message, overrideLang || state.lang);
     $("reply-text").textContent = message;
     $("reply-box").classList.remove("hidden");
     $("voice-mode-pill").classList.add("hidden");
@@ -226,7 +235,7 @@
     $("undo-btn").classList.toggle("hidden", !allowUndo);
 
     if (shouldSpeak) {
-      const res = await speech.speakNatural(message, state.lang);
+      const res = await speech.speakNatural(message, overrideLang || state.lang);
       if (!res.spoken) {
         $("voice-mode-pill").textContent = t(state.lang, "textOnlyVoice");
         $("voice-mode-pill").classList.remove("hidden");
@@ -362,9 +371,27 @@
     });
   }
 
+  const UI_LANGS = new Set(["en-IN", "hi-IN", "te-IN"]);
+
+  function detectScriptLang(text) {
+    if (!text) return "";
+    if (/[\u0B80-\u0BFF]/.test(text)) return "ta-IN"; // Tamil
+    if (/[\u0C80-\u0CFF]/.test(text)) return "kn-IN"; // Kannada
+    if (/[\u0D00-\u0D7F]/.test(text)) return "ml-IN"; // Malayalam
+    if (/[\u0980-\u09FF]/.test(text)) return "bn-IN"; // Bengali / Assamese
+    if (/[\u0A80-\u0AFF]/.test(text)) return "gu-IN"; // Gujarati
+    if (/[\u0A00-\u0A7F]/.test(text)) return "pa-IN"; // Punjabi (Gurmukhi)
+    if (/[\u0B00-\u0B7F]/.test(text)) return "or-IN"; // Odia
+    if (/[\u0600-\u06FF]/.test(text)) return "ur-IN"; // Urdu
+    if (/[\u0C00-\u0C7F]/.test(text)) return "te-IN"; // Telugu
+    if (/[\u0900-\u097F]/.test(text)) return "hi-IN"; // Hindi / Devanagari
+    return "";
+  }
+
   // Ask-anything path. Nothing here ever saves data: saving only happens
   // through the confirm card.
-  async function askAssistant(question) {
+  async function askAssistant(question, overrideLang) {
+    const replyLang = overrideLang || state.lang;
     setVoiceState("stateProcessing");
     let failKey = "assistantUnavailable";
     try {
@@ -373,19 +400,27 @@
       const res = await fetch("/api/chat", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ question, lang: state.lang, history: state.chatHistory.slice(-6) }),
+        body: JSON.stringify({
+          question,
+          lang: replyLang,
+          history: state.chatHistory.filter((h) => !h.lang || h.lang === replyLang).slice(-6)
+        }),
         signal: controller.signal
       });
       clearTimeout(timer);
       if (res.ok) {
         const data = await res.json();
         if (data && data.answer) {
-          state.chatHistory.push({ role: "user", text: question }, { role: "assistant", text: data.answer });
+          state.chatHistory.push(
+            { role: "user", text: question, lang: replyLang },
+            { role: "assistant", text: data.answer, lang: replyLang }
+          );
           state.chatHistory = state.chatHistory.slice(-12);
+          recordRecentActivity(question);
           state.geminiReady = true;
           updateAssistantHint();
           setVoiceState("stateIdle");
-          await showReply(data.answer, true, false);
+          await showReply(data.answer, true, false, replyLang);
           return;
         }
       } else {
@@ -411,14 +446,23 @@
     await showReply(t(state.lang, failKey), true, false);
   }
 
-  async function handleTranscript(transcript) {
+  async function handleTranscript(transcript, overrideLang) {
     const clean = (transcript || "").trim();
     if (!clean) return;
 
     clearStatus();
     $("reply-box").classList.add("hidden");
-    recordCapture(clean, state.lang);
+    const replyLang = overrideLang || detectScriptLang(clean) || state.lang;
+    recordCapture(clean, replyLang);
+    appendSessionTurn("user", clean, replyLang);
     setVoiceState("stateProcessing");
+
+    if (!UI_LANGS.has(replyLang)) {
+      state.pendingAction = null;
+      $("confirm-card").classList.add("hidden");
+      await askAssistant(clean, replyLang);
+      return;
+    }
 
     const { parsed, engineLabel } = await understandTranscript(clean);
     state.pendingTranscript = clean;
@@ -561,6 +605,9 @@
         undoable = true;
       }
       setVoiceState("stateSaved");
+      if (state.pendingTranscript) {
+        recordRecentActivity(state.pendingTranscript);
+      }
     }
 
     state.pendingAction = null;
@@ -583,13 +630,21 @@
     $("notes-count").textContent = String(memory.notes.length);
     $("lists-count").textContent = String(memory.lists.length);
     $("tasks-count").textContent = String(memory.tasks.length);
-    $("notes-view-count").textContent = String(memory.notes.length);
-    $("lists-view-count").textContent = String(memory.lists.length);
+    if ($("notes-full-count")) $("notes-full-count").textContent = String(memory.notes.length);
+    if ($("lists-full-count")) $("lists-full-count").textContent = String(memory.lists.length);
+    if ($("tasks-full-count")) $("tasks-full-count").textContent = String(memory.tasks.length);
 
-    // Right panel: Today card
+    // Right drawer & sidebar badges: Today card + SVG progress ring
     const totalTasks = memory.tasks.length;
     const doneTasks = memory.tasks.filter((tk) => tk.completed).length;
-    $("today-ratio").textContent = `${doneTasks}/${totalTasks}`;
+    const ratioStr = `${doneTasks}/${totalTasks}`;
+    if ($("today-progress-ring")) $("today-progress-ring").textContent = ratioStr;
+    if ($("header-progress-pill")) $("header-progress-pill").textContent = ratioStr;
+    if ($("sidebar-task-badge")) $("sidebar-task-badge").textContent = ratioStr;
+    if ($("today-ring-arc")) {
+      const pct = totalTasks > 0 ? doneTasks / totalTasks : 0;
+      $("today-ring-arc").style.strokeDashoffset = String(113.1 * (1 - pct));
+    }
 
     const todayListEl = $("today-list");
     todayListEl.innerHTML = "";
@@ -663,10 +718,26 @@
     memory.lists.forEach((l) => {
       const group = document.createElement("div");
       group.className = "list-group";
+      const listName = l.listKey === "grocery" ? t(lang, "groceryCanonicalName") : l.listDisplay;
+      const header = document.createElement("div");
+      header.className = "list-group-header";
       const title = document.createElement("div");
       title.className = "list-group-title";
-      title.textContent = `${l.listKey === "grocery" ? t(lang, "groceryCanonicalName") : l.listDisplay} (${l.items.length})`;
-      group.appendChild(title);
+      title.textContent = `${listName} (${l.items.length})`;
+      header.appendChild(title);
+
+      if (l.items.length > 0) {
+        const shareBtn = document.createElement("button");
+        shareBtn.type = "button";
+        shareBtn.className = "btn btn-secondary btn-sm";
+        shareBtn.textContent = t(lang, "shareWhatsApp");
+        shareBtn.addEventListener("click", () => {
+          const body = `${listName}:\n` + l.items.map((it) => `- ${it.text}`).join("\n");
+          window.open("https://wa.me/?text=" + encodeURIComponent(body), "_blank", "noopener,noreferrer");
+        });
+        header.appendChild(shareBtn);
+      }
+      group.appendChild(header);
 
       const ul = document.createElement("ul");
       ul.className = "record-list";
@@ -822,7 +893,9 @@
         $("mic-btn").classList.add("listening");
         $("mic-btn").setAttribute("aria-pressed", "true");
         $("mic-label").textContent = t(state.lang, "micListening");
-        $("waveform").classList.remove("hidden");
+        if ($("text-form")) $("text-form").classList.add("hidden");
+        if ($("wispr-dictation-bar")) $("wispr-dictation-bar").classList.remove("hidden");
+        if ($("interim-text")) $("interim-text").textContent = t(state.lang, "micListening");
         setVoiceState("stateListening");
       },
       onEnd: () => {
@@ -830,18 +903,21 @@
         $("mic-btn").classList.remove("listening");
         $("mic-btn").setAttribute("aria-pressed", "false");
         $("mic-label").textContent = t(state.lang, "micIdle");
-        $("waveform").classList.add("hidden");
+        if ($("wispr-dictation-bar")) $("wispr-dictation-bar").classList.add("hidden");
+        if ($("text-form")) $("text-form").classList.remove("hidden");
         if (!state.pendingAction) setVoiceState("stateIdle");
-        $("interim-text").classList.add("hidden");
       },
       onInterim: (text) => {
         const el = $("interim-text");
-        el.textContent = text;
-        el.classList.toggle("hidden", !text);
+        if (el) el.textContent = text || t(state.lang, "micListening");
       },
-      onResult: (transcript) => {
+      onResult: (transcript, detectedLang) => {
+        const effectiveLang = detectedLang || detectScriptLang(transcript) || "";
+        if (effectiveLang && UI_LANGS.has(effectiveLang) && effectiveLang !== state.lang) {
+          setLanguage(effectiveLang);
+        }
         setVoiceState("stateTranscript");
-        handleTranscript(transcript);
+        handleTranscript(transcript, effectiveLang || undefined);
       },
       onError: (err) => {
         const keyMap = {
@@ -898,8 +974,8 @@
     btn.addEventListener("click", () => setLanguage(btn.dataset.lang));
   });
 
-  document.querySelectorAll("[data-theme-choice]").forEach((btn) => {
-    btn.addEventListener("click", () => applyTheme(btn.dataset.themeChoice));
+  document.querySelectorAll(".theme-btn").forEach((btn) => {
+    btn.addEventListener("click", () => applyTheme(btn.dataset.theme));
   });
 
   document.querySelectorAll("[data-quick]").forEach((btn) => {
@@ -1053,6 +1129,348 @@
     await refreshAllViews();
   });
 
+  const RECENT_STORAGE_KEY = "vaani_recent_v1";
+
+  function loadRecentActivity() {
+    try {
+      const raw = localStorage.getItem(RECENT_STORAGE_KEY);
+      const parsed = raw ? JSON.parse(raw) : [];
+      return Array.isArray(parsed) ? parsed.slice(0, 5) : [];
+    } catch (_) {
+      return [];
+    }
+  }
+
+  function renderRecentStrip() {
+    const strip = $("recent-strip");
+    if (!strip) return;
+    const items = loadRecentActivity();
+    strip.innerHTML = "";
+    if (!items.length) {
+      strip.classList.add("hidden");
+      return;
+    }
+    const label = document.createElement("span");
+    label.className = "recent-label";
+    label.textContent = t(state.lang, "recentLabel");
+    strip.appendChild(label);
+    items.forEach((text) => {
+      const chip = document.createElement("button");
+      chip.type = "button";
+      chip.className = "recent-chip";
+      chip.textContent = text;
+      chip.title = text;
+      chip.addEventListener("click", () => {
+        speech.primeAudio();
+        handleTranscript(text);
+      });
+      strip.appendChild(chip);
+    });
+    strip.classList.remove("hidden");
+  }
+
+  function recordRecentActivity(text) {
+    const clean = (text || "").trim();
+    if (!clean) return;
+    const next = [clean, ...loadRecentActivity().filter((x) => x !== clean)].slice(0, 5);
+    try {
+      localStorage.setItem(RECENT_STORAGE_KEY, JSON.stringify(next));
+    } catch (_) {}
+    renderRecentStrip();
+  }
+
+  const SESSIONS_STORAGE_KEY = "vaani_sessions_v1";
+  const ACTIVE_SESSION_KEY = "vaani_active_session_v1";
+  const MAX_SESSIONS = 30;
+
+  function loadSessions() {
+    try {
+      const raw = localStorage.getItem(SESSIONS_STORAGE_KEY);
+      const parsed = raw ? JSON.parse(raw) : [];
+      return Array.isArray(parsed) ? parsed : [];
+    } catch (_) {
+      return [];
+    }
+  }
+
+  function saveSessions(sessions) {
+    try {
+      localStorage.setItem(SESSIONS_STORAGE_KEY, JSON.stringify(sessions.slice(0, MAX_SESSIONS)));
+    } catch (_) {}
+  }
+
+  function createSessionObject() {
+    const now = Date.now();
+    return {
+      id: "sess_" + now + "_" + Math.random().toString(36).slice(2, 7),
+      title: "",
+      createdAt: now,
+      updatedAt: now,
+      messages: []
+    };
+  }
+
+  function getActiveSessionId() {
+    try {
+      return localStorage.getItem(ACTIVE_SESSION_KEY) || "";
+    } catch (_) {
+      return "";
+    }
+  }
+
+  function setActiveSessionId(id) {
+    try {
+      localStorage.setItem(ACTIVE_SESSION_KEY, id);
+    } catch (_) {}
+  }
+
+  function ensureActiveSession() {
+    const sessions = loadSessions();
+    const activeId = getActiveSessionId();
+    if (activeId && sessions.some((s) => s.id === activeId)) {
+      return activeId;
+    }
+    if (sessions.length > 0) {
+      setActiveSessionId(sessions[0].id);
+      return sessions[0].id;
+    }
+    const fresh = createSessionObject();
+    saveSessions([fresh]);
+    setActiveSessionId(fresh.id);
+    return fresh.id;
+  }
+
+  function appendSessionTurn(role, text, lang) {
+    const clean = (text || "").trim();
+    if (!clean) return;
+    const sessions = loadSessions();
+    let activeId = getActiveSessionId();
+    let idx = sessions.findIndex((s) => s.id === activeId);
+    if (idx === -1) {
+      const fresh = createSessionObject();
+      sessions.unshift(fresh);
+      activeId = fresh.id;
+      setActiveSessionId(activeId);
+      idx = 0;
+    }
+    const sess = sessions[idx];
+    sess.messages.push({ role, text: clean, lang: lang || state.lang, at: Date.now() });
+    if (sess.messages.length > 60) {
+      sess.messages = sess.messages.slice(-60);
+    }
+    if (!sess.title && role === "user") {
+      sess.title = clean.length > 44 ? clean.slice(0, 44) + "…" : clean;
+    }
+    sess.updatedAt = Date.now();
+    // Move active session to top
+    sessions.splice(idx, 1);
+    sessions.unshift(sess);
+    saveSessions(sessions);
+    renderChatThread();
+    renderSessionsPanel();
+  }
+
+  function renderChatThread() {
+    const thread = $("chat-thread");
+    const hero = $("empty-state-hero");
+    if (!thread) return;
+    const sessions = loadSessions();
+    const active = sessions.find((s) => s.id === getActiveSessionId());
+    thread.innerHTML = "";
+    const hasMsgs = Boolean(active && active.messages.length > 0);
+    if (hero) hero.classList.toggle("hidden", hasMsgs);
+    if (!hasMsgs) {
+      thread.classList.add("hidden");
+      return;
+    }
+    active.messages.forEach((m) => {
+      const bubble = document.createElement("div");
+      bubble.className = "chat-msg " + (m.role === "user" ? "user" : "assistant");
+      const roleEl = document.createElement("span");
+      roleEl.className = "chat-msg-role";
+      roleEl.textContent = m.role === "user" ? t(state.lang, "youLabel") : t(state.lang, "vaaniLabel");
+      const bodyEl = document.createElement("span");
+      bodyEl.textContent = m.text;
+      bubble.append(roleEl, bodyEl);
+      thread.appendChild(bubble);
+    });
+    thread.classList.remove("hidden");
+  }
+
+  function renderSessionsPanel() {
+    const listEl = $("sessions-list");
+    const emptyEl = $("sessions-empty");
+    if (!listEl || !emptyEl) return;
+    const sessions = loadSessions().filter((s) => s.messages.length > 0);
+    const activeId = getActiveSessionId();
+    listEl.innerHTML = "";
+    emptyEl.classList.toggle("hidden", sessions.length > 0);
+    sessions.forEach((s) => {
+      const li = document.createElement("li");
+      li.className = "session-row" + (s.id === activeId ? " active" : "");
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "session-row-btn";
+      btn.textContent = s.title || new Date(s.createdAt).toLocaleString();
+      const meta = document.createElement("span");
+      meta.className = "record-meta";
+      meta.textContent = `${s.messages.length} msgs · ${new Date(s.updatedAt).toLocaleTimeString()}`;
+      btn.appendChild(meta);
+      btn.addEventListener("click", () => {
+        setActiveSessionId(s.id);
+        state.chatHistory = s.messages.slice(-12).map((m) => ({
+          role: m.role,
+          text: m.text,
+          lang: m.lang
+        }));
+        $("confirm-card").classList.add("hidden");
+        $("reply-box").classList.add("hidden");
+        switchView("home");
+        renderChatThread();
+        renderSessionsPanel();
+      });
+
+      const del = document.createElement("button");
+      del.type = "button";
+      del.className = "btn btn-ghost btn-sm";
+      del.textContent = t(state.lang, "deleteSessionBtn");
+      del.addEventListener("click", () => {
+        const remaining = loadSessions().filter((x) => x.id !== s.id);
+        saveSessions(remaining);
+        if (s.id === getActiveSessionId()) {
+          startNewSession();
+        } else {
+          renderSessionsPanel();
+        }
+      });
+      li.append(btn, del);
+      listEl.appendChild(li);
+    });
+  }
+
+  function startNewSession() {
+    const sessions = loadSessions().filter((s) => s.messages.length > 0);
+    const fresh = createSessionObject();
+    sessions.unshift(fresh);
+    saveSessions(sessions);
+    setActiveSessionId(fresh.id);
+    state.chatHistory = [];
+    state.pendingAction = null;
+    $("confirm-card").classList.add("hidden");
+    $("reply-box").classList.add("hidden");
+    $("status-banner").classList.add("hidden");
+    switchView("home");
+    renderChatThread();
+    renderSessionsPanel();
+  }
+
+  function toggleRightDrawer(forceOpen) {
+    const drawer = $("memory-drawer");
+    const backdrop = $("drawer-backdrop");
+    const toggleBtn = $("drawer-toggle-btn");
+    if (!drawer || !backdrop) return;
+    const shouldShow = typeof forceOpen === "boolean" ? forceOpen : drawer.classList.contains("hidden");
+    drawer.classList.toggle("hidden", !shouldShow);
+    backdrop.classList.toggle("hidden", !shouldShow);
+    if (toggleBtn) toggleBtn.setAttribute("aria-expanded", String(shouldShow));
+  }
+
+  if ($("sidebar-collapse-btn")) {
+    $("sidebar-collapse-btn").addEventListener("click", () => {
+      const shell = $("app-shell");
+      if (shell) {
+        shell.classList.add("sidebar-collapsed");
+        shell.classList.remove("sidebar-mobile-open");
+      }
+      if ($("sidebar-expand-btn")) $("sidebar-expand-btn").classList.remove("hidden");
+    });
+  }
+
+  if ($("sidebar-expand-btn")) {
+    $("sidebar-expand-btn").addEventListener("click", () => {
+      const shell = $("app-shell");
+      if (shell) shell.classList.remove("sidebar-collapsed");
+      $("sidebar-expand-btn").classList.add("hidden");
+    });
+  }
+
+  if ($("mobile-history-btn")) {
+    $("mobile-history-btn").addEventListener("click", () => {
+      const shell = $("app-shell");
+      if (shell) shell.classList.toggle("sidebar-mobile-open");
+    });
+  }
+
+  if ($("rail-new-chat-btn")) {
+    $("rail-new-chat-btn").addEventListener("click", () => {
+      speech.stopPlayback();
+      startNewSession();
+    });
+  }
+
+  if ($("drawer-toggle-btn")) {
+    $("drawer-toggle-btn").addEventListener("click", () => toggleRightDrawer());
+  }
+  if ($("drawer-close-btn")) {
+    $("drawer-close-btn").addEventListener("click", () => toggleRightDrawer(false));
+  }
+  if ($("drawer-backdrop")) {
+    $("drawer-backdrop").addEventListener("click", () => toggleRightDrawer(false));
+  }
+
+  document.querySelectorAll(".summary-stat[data-jump]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      toggleRightDrawer(false);
+      switchView(btn.dataset.jump);
+    });
+  });
+
+  if ($("plus-menu-btn") && $("quick-popover")) {
+    $("plus-menu-btn").addEventListener("click", () => {
+      const open = !$("quick-popover").classList.toggle("hidden");
+      $("plus-menu-btn").setAttribute("aria-expanded", String(open));
+    });
+  }
+
+  document.querySelectorAll(".quick-pill").forEach((pill) => {
+    pill.addEventListener("click", () => {
+      if ($("quick-popover")) $("quick-popover").classList.add("hidden");
+    });
+  });
+
+  document.querySelectorAll(".prompt-card[data-prompt]").forEach((card) => {
+    card.addEventListener("click", () => {
+      speech.primeAudio();
+      handleTranscript(card.dataset.prompt);
+    });
+  });
+
+  if ($("dictation-cancel-btn")) {
+    $("dictation-cancel-btn").addEventListener("click", () => {
+      if (state.recognition && typeof state.recognition.abort === "function") {
+        try { state.recognition.abort(); } catch (_) {}
+      } else if (state.recognition) {
+        try { state.recognition.stop(); } catch (_) {}
+      }
+    });
+  }
+
+  if ($("dictation-confirm-btn")) {
+    $("dictation-confirm-btn").addEventListener("click", () => {
+      if (state.recognition) {
+        try { state.recognition.stop(); } catch (_) {}
+      }
+    });
+  }
+
+  document.addEventListener("keydown", (e) => {
+    if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
+      e.preventDefault();
+      speech.stopPlayback();
+      startNewSession();
+    }
+  });
+
   window.addEventListener("online", updateOfflineBanner);
   window.addEventListener("offline", updateOfflineBanner);
 
@@ -1060,8 +1478,12 @@
     navigator.serviceWorker.register("/service-worker.js").catch(() => {});
   }
 
+  ensureActiveSession();
   applyTheme(state.theme);
   applyTranslations();
+  renderRecentStrip();
+  renderChatThread();
+  renderSessionsPanel();
   updateOfflineBanner();
   refreshAllViews();
   checkSidecarHealth();
