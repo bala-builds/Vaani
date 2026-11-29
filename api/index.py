@@ -1,10 +1,9 @@
 import os
 import sys
 
-ROOT_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-SIDECAR_DIR = os.path.join(ROOT_DIR, "sidecar")
-if SIDECAR_DIR not in sys.path:
-    sys.path.insert(0, SIDECAR_DIR)
+API_DIR = os.path.dirname(os.path.abspath(__file__))
+if API_DIR not in sys.path:
+    sys.path.insert(0, API_DIR)
 
 from server import app as sidecar_app  # noqa: E402
 
