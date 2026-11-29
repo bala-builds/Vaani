@@ -64,8 +64,8 @@
     return btoa(bin);
   }
 
-  // ElevenLabs Scribe v3 realtime WebSocket recognizer with auto language detection.
-  function createScribeRecognizer(handlers) {
+  // ElevenLabs Scribe v3 realtime WebSocket recognizer with constrained Indian-language detection.
+  function createScribeRecognizer(lang, handlers) {
     let ws = null;
     let stream = null;
     let audioCtx = null;
@@ -124,13 +124,18 @@
           audioCtx = new AudioCtx({ sampleRate: 16000 });
           const actualRate = audioCtx.sampleRate || 16000;
 
+          const primaryCode = (lang || "en-IN").split("-")[0].toLowerCase();
           const params = new URLSearchParams({
             model_id: "scribe_v3_live",
             audio_format: "pcm_16000",
             commit_strategy: "vad",
             vad_silence_threshold_secs: "1.0",
             include_language_detection: "true",
+            language_code: primaryCode,
             token
+          });
+          ["en", "hi", "te"].forEach((code) => {
+            if (code !== primaryCode) params.append("secondary_languages", code);
           });
           ws = new WebSocket("wss://api.elevenlabs.io/v1/speech-to-text/realtime?" + params.toString());
 
@@ -157,20 +162,19 @@
             try {
               const msg = JSON.parse(ev.data);
               const type = msg.message_type || msg.type || "";
+              const isCommitted =
+                type === "committed_transcript" ||
+                type === "committed_transcript_with_timestamps" ||
+                type === "final_transcript_with_timestamps";
               const langCode = msg.language_code || msg.detected_language;
-              if (langCode) {
+              if (isCommitted && langCode) {
                 const mapped = mapDetectedLang(langCode);
                 if (mapped) detectedLang = mapped;
               }
               if (type === "partial_transcript" && msg.text) {
                 interimText = msg.text.trim();
                 handlers.onInterim && handlers.onInterim(interimText);
-              } else if (
-                (type === "committed_transcript" ||
-                 type === "committed_transcript_with_timestamps" ||
-                 type === "final_transcript_with_timestamps") &&
-                (msg.text || interimText)
-              ) {
+              } else if (isCommitted && (msg.text || interimText)) {
                 deliver(msg.text);
                 stopped = true;
                 cleanup();
@@ -240,7 +244,7 @@
 
     // Use Scribe when enabled & real mic is available (keep non-native test mocks working in e2e).
     if (scribeEnabled && hasMedia && (isNativeSpeechRec || !SpeechRec)) {
-      return createScribeRecognizer(handlers);
+      return createScribeRecognizer(lang, handlers);
     }
 
     if (!SpeechRec) {
