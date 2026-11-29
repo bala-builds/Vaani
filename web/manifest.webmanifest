@@ -1,0 +1,17 @@
+{
+  "name": "Vaani — Voice-First Memory",
+  "short_name": "Vaani",
+  "description": "Your voice. Your language. Your memory. Voice-first personal memory for English, Hindi, and Telugu.",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#F7F8F5",
+  "theme_color": "#174D3A",
+  "icons": [
+    {
+      "src": "/icons/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

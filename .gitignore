@@ -1,0 +1,34 @@
+# Environment & secrets
+.env
+.env.*
+!.env.example
+
+# Python
+__pycache__/
+*.pyc
+*.pyo
+*.egg-info/
+dist/
+build/
+
+# Node
+node_modules/
+
+# Docker volumes
+cactus_cache/
+
+# Browser profile (Playwright / scraper)
+browser-profile/
+
+# OS junk
+.DS_Store
+Thumbs.db
+
+# IDE
+.vscode/
+.idea/
+
+# Scraper output (if present)
+ccbp-scraper/
+scraped_data/
+output/

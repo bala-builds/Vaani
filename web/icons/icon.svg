@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" role="img" aria-label="Vaani logo">
+  <rect width="128" height="128" rx="28" fill="#174D3A" />
+  <path d="M32 76V52M44 86V42M84 86V42M96 76V52" stroke="#D9A441" stroke-width="6" stroke-linecap="round" />
+  <path d="M56 44C56 38 72 38 72 44V68C72 78 56 78 56 68V44Z" fill="#F7F8F5" />
+  <path d="M48 66C48 80 80 80 80 66M64 82V94M54 94H74" stroke="#F7F8F5" stroke-width="6" stroke-linecap="round" fill="none" />
+</svg>

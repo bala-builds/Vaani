@@ -1,0 +1,352 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="system">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="theme-color" content="#174D3A" />
+  <title>Vaani — Your voice. Your language. Your memory.</title>
+  <link rel="manifest" href="/manifest.webmanifest" />
+  <link rel="icon" href="/icons/icon.svg" type="image/svg+xml" />
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <!-- Slim Dark-Green Icon-Only Sidebar (Desktop) -->
+    <aside class="rail-sidebar" aria-label="Primary navigation">
+      <button type="button" class="rail-logo" data-view="home" title="Vaani">
+        <img src="/icons/icon.svg" alt="Vaani" width="36" height="36" />
+      </button>
+
+      <nav class="rail-nav">
+        <button type="button" class="rail-btn active" data-view="home" aria-label="Home" data-tooltip="Home">
+          <svg viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 9.5L12 3l9 6.5V20a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1V9.5z"/></svg>
+        </button>
+        <button type="button" class="rail-btn" data-view="memory" aria-label="Memory" data-tooltip="Memory">
+          <svg viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="12 2 2 7 12 12 22 7 12 2"/><polyline points="2 17 12 22 22 17"/><polyline points="2 12 12 17 22 12"/></svg>
+        </button>
+        <button type="button" class="rail-btn" data-view="tasks" aria-label="Tasks" data-tooltip="Tasks">
+          <svg viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="4"/><path d="M9 12l2 2 4-4"/></svg>
+        </button>
+        <button type="button" class="rail-btn" data-view="calendar" aria-label="Calendar" data-tooltip="Calendar">
+          <svg viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="18" rx="3"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>
+        </button>
+        <button type="button" class="rail-btn" data-view="settings" aria-label="Settings" data-tooltip="Settings">
+          <svg viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.77 1.02 1.42 1.09H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+        </button>
+      </nav>
+    </aside>
+
+    <!-- Main Content Area -->
+    <div class="main-area">
+      <!-- Top Bar -->
+      <header class="topbar">
+        <div class="topbar-brand">
+          <img src="/icons/icon.svg" alt="Vaani" width="30" height="30" />
+          <span id="app-title" class="topbar-title">Vaani</span>
+        </div>
+
+        <div class="topbar-right">
+          <div id="engine-badge" class="engine-pill" title="Active understanding engine">
+            <span class="status-dot" aria-hidden="true"></span>
+            <span id="engine-text">Checking engine…</span>
+          </div>
+
+          <label class="sr-only" for="lang-select">Language</label>
+          <select id="lang-select" class="lang-select" aria-label="Language">
+            <option value="en-IN">English</option>
+            <option value="hi-IN">हिंदी</option>
+            <option value="te-IN">తెలుగు</option>
+          </select>
+
+          <div class="notif-wrap">
+            <button id="notif-btn" type="button" class="icon-circle-btn" aria-label="Notifications" aria-expanded="false">
+              <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg>
+              <span id="notif-dot" class="notif-dot hidden"></span>
+            </button>
+            <div id="notif-popover" class="notif-popover hidden" role="dialog" aria-label="Upcoming reminders">
+              <div id="notif-title" class="popover-title">Today</div>
+              <ul id="notif-list" class="compact-list"></ul>
+              <p id="notif-empty" class="empty-state">No due or overdue tasks right now.</p>
+            </div>
+          </div>
+        </div>
+      </header>
+
+      <div id="offline-banner" class="offline-banner hidden" role="status" aria-live="polite"></div>
+
+      <div class="stage-grid">
+        <!-- Primary Workspace -->
+        <main class="stage-main">
+          <!-- HOME VIEW -->
+          <section id="view-home" class="view-section">
+            <div class="hero-header">
+              <div class="kicker-row">
+                <span class="status-dot active-dot" aria-hidden="true"></span>
+                <span id="greeting-text" class="kicker-text">Good day</span>
+                <span class="kicker-sep">·</span>
+                <span id="voice-state-pill" class="voice-state-text" aria-live="polite">Ready</span>
+              </div>
+              <h1 id="hero-heading" class="hero-heading">What would you like to remember?</h1>
+              <p id="hero-sub" class="hero-sub">Capture ideas, set tasks, and never forget what matters.</p>
+            </div>
+
+            <!-- Glowing Microphone Stage -->
+            <div class="mic-stage">
+              <div class="mic-halo">
+                <button id="mic-btn" type="button" class="mic-orb" aria-pressed="false" aria-label="Tap to Speak">
+                  <svg viewBox="0 0 24 24" width="34" height="34" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                    <rect x="9" y="2" width="6" height="12" rx="3" />
+                    <path d="M5 10a7 7 0 0 0 14 0" />
+                    <line x1="12" y1="17" x2="12" y2="22" />
+                    <line x1="8" y1="22" x2="16" y2="22" />
+                  </svg>
+                </button>
+              </div>
+              <div id="waveform" class="waveform hidden" aria-hidden="true">
+                <span></span><span></span><span></span><span></span><span></span>
+              </div>
+              <div id="mic-label" class="mic-caption">Tap to Speak</div>
+            </div>
+
+            <!-- Unified Text Input Bar -->
+            <form id="text-form" class="unified-input-bar">
+              <span class="input-icon" aria-hidden="true">
+                <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="5" width="20" height="14" rx="2"/><line x1="6" y1="9" x2="6" y2="9"/><line x1="10" y1="9" x2="10" y2="9"/><line x1="14" y1="9" x2="14" y2="9"/><line x1="18" y1="9" x2="18" y2="9"/><line x1="7" y1="15" x2="17" y2="15"/></svg>
+              </span>
+              <input id="text-input" type="text" class="unified-input" placeholder="Or type a command, note, or reminder…" autocomplete="off" />
+              <button id="send-btn" type="submit" class="send-orb" aria-label="Send">
+                <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="22" y1="2" x2="11" y2="13"/><polygon points="22 2 15 22 11 13 2 9 22 2"/></svg>
+              </button>
+            </form>
+
+            <!-- Four Compact Quick Actions -->
+            <div class="quick-actions" role="group" aria-label="Quick actions">
+              <button type="button" class="quick-pill" data-quick="note">
+                <span aria-hidden="true">+</span> <span id="qa-note">Add Note</span>
+              </button>
+              <button type="button" class="quick-pill" data-quick="list">
+                <span aria-hidden="true">☰</span> <span id="qa-list">Create List</span>
+              </button>
+              <button type="button" class="quick-pill" data-quick="task">
+                <span aria-hidden="true">✓</span> <span id="qa-task">Add Task</span>
+              </button>
+              <button type="button" class="quick-pill" data-quick="reminder">
+                <span aria-hidden="true">◷</span> <span id="qa-reminder">Set Reminder</span>
+              </button>
+            </div>
+
+            <div id="status-banner" class="status-banner hidden" role="status" aria-live="polite"></div>
+
+            <!-- Review / Confirmation Card -->
+            <div id="confirm-card" class="confirm-card hidden" role="region" aria-live="polite">
+              <div class="confirm-header">
+                <span id="confirm-badge" class="pill pill-accent">Understood Action</span>
+                <span id="confirm-engine" class="engine-mini"></span>
+              </div>
+              <div id="confirm-fields" class="confirm-fields"></div>
+
+              <div id="edit-area" class="edit-area hidden">
+                <label id="edit-label" for="edit-input" class="box-label">Edit command text:</label>
+                <input id="edit-input" type="text" class="text-input" />
+                <div class="edit-actions">
+                  <button id="reparse-btn" type="button" class="btn btn-primary">Re-check</button>
+                  <button id="edit-cancel-btn" type="button" class="btn btn-ghost">Back</button>
+                </div>
+              </div>
+
+              <div id="confirm-actions" class="confirm-actions">
+                <button id="confirm-btn" type="button" class="btn btn-primary">Confirm and save</button>
+                <button id="edit-btn" type="button" class="btn btn-secondary">Edit</button>
+                <button id="cancel-btn" type="button" class="btn btn-ghost">Cancel</button>
+              </div>
+            </div>
+
+            <!-- Reply Box -->
+            <div id="reply-box" class="reply-box hidden" role="status" aria-live="polite">
+              <div class="box-header">
+                <span id="reply-title" class="box-label">Vaani</span>
+                <div class="reply-meta">
+                  <span id="voice-mode-pill" class="pill hidden"></span>
+                  <button id="undo-btn" type="button" class="btn-link hidden">Undo</button>
+                </div>
+              </div>
+              <p id="reply-text" class="reply-text"></p>
+            </div>
+          </section>
+
+          <!-- MEMORY VIEW (Search + Notes + Lists + Recent Transcripts) -->
+          <section id="view-memory" class="view-section hidden">
+            <div class="soft-card">
+              <h2 id="memory-view-title" class="section-title">Memory</h2>
+              <input id="search-input" type="search" class="text-input" placeholder="Search notes, lists, or tasks…" />
+              <div class="filter-tabs" role="tablist">
+                <button type="button" class="filter-tab active" data-filter="all" id="filter-all">All</button>
+                <button type="button" class="filter-tab" data-filter="notes" id="filter-notes">Notes</button>
+                <button type="button" class="filter-tab" data-filter="lists" id="filter-lists">Lists</button>
+                <button type="button" class="filter-tab" data-filter="tasks" id="filter-tasks">Tasks</button>
+              </div>
+              <ul id="search-results" class="record-list"></ul>
+              <p id="search-empty" class="empty-state hidden">No saved records match your search.</p>
+            </div>
+
+            <div class="memory-subgrid">
+              <div class="soft-card">
+                <div class="store-header">
+                  <h3 id="notes-view-title" class="subsection-title">Notes</h3>
+                  <span id="notes-view-count" class="count-badge">0</span>
+                </div>
+                <ul id="notes-full-list" class="record-list"></ul>
+                <p id="notes-full-empty" class="empty-state">No notes saved yet.</p>
+              </div>
+
+              <div class="soft-card">
+                <div class="store-header">
+                  <h3 id="lists-view-title" class="subsection-title">Lists</h3>
+                  <span id="lists-view-count" class="count-badge">0</span>
+                </div>
+                <div id="lists-full-container" class="lists-grid"></div>
+                <p id="lists-full-empty" class="empty-state">No lists saved yet.</p>
+              </div>
+            </div>
+
+            <div class="soft-card">
+              <h3 id="recent-captures-title" class="subsection-title">Recent Transcripts &amp; Captures</h3>
+              <ul id="captures-list" class="record-list"></ul>
+              <p id="captures-empty" class="empty-state">No transcripts captured in this session yet.</p>
+            </div>
+          </section>
+
+          <!-- TASKS VIEW -->
+          <section id="view-tasks" class="view-section hidden">
+            <div class="soft-card">
+              <div class="store-header">
+                <h2 id="tasks-view-title" class="section-title">Tasks</h2>
+                <div class="task-controls">
+                  <label id="sort-label" for="task-sort" class="muted-label">Sort:</label>
+                  <select id="task-sort" class="select-input">
+                    <option value="created" id="opt-sort-created">Newest first</option>
+                    <option value="due" id="opt-sort-due">Due date</option>
+                  </select>
+                </div>
+              </div>
+              <div class="filter-tabs" role="tablist">
+                <button type="button" class="filter-tab active" data-task-tab="pending" id="tab-pending">Pending</button>
+                <button type="button" class="filter-tab" data-task-tab="completed" id="tab-completed">Completed</button>
+              </div>
+              <ul id="tasks-full-list" class="record-list"></ul>
+              <p id="tasks-full-empty" class="empty-state">No tasks saved yet.</p>
+            </div>
+          </section>
+
+          <!-- CALENDAR VIEW -->
+          <section id="view-calendar" class="view-section hidden">
+            <div class="soft-card">
+              <h2 id="calendar-view-title" class="section-title">Calendar</h2>
+              <ul id="calendar-list" class="record-list"></ul>
+              <p id="calendar-empty" class="empty-state">No dated tasks or reminders yet.</p>
+            </div>
+          </section>
+
+          <!-- SETTINGS & DATA PRIVACY VIEW -->
+          <section id="view-settings" class="view-section hidden">
+            <div class="soft-card">
+              <h2 id="settings-view-title" class="section-title">Settings</h2>
+              <div class="setting-row">
+                <span id="settings-lang-label" class="setting-label">Language</span>
+                <div class="lang-picker">
+                  <button type="button" class="lang-btn" data-lang="en-IN">English</button>
+                  <button type="button" class="lang-btn" data-lang="hi-IN">हिंदी</button>
+                  <button type="button" class="lang-btn" data-lang="te-IN">తెలుగు</button>
+                </div>
+              </div>
+              <div class="setting-row">
+                <span id="settings-theme-label" class="setting-label">Theme</span>
+                <div class="theme-picker" role="group" aria-label="Theme">
+                  <button type="button" class="theme-btn" data-theme-choice="light" id="theme-light">Light</button>
+                  <button type="button" class="theme-btn" data-theme-choice="dark" id="theme-dark">Dark</button>
+                  <button type="button" class="theme-btn active" data-theme-choice="system" id="theme-system">System</button>
+                </div>
+              </div>
+            </div>
+
+            <div class="soft-card">
+              <h3 id="data-view-title" class="subsection-title">Data &amp; Privacy</h3>
+              <p id="data-principle" class="muted-copy">Your memories belong to you. All records are stored locally in this browser's IndexedDB and never uploaded.</p>
+              <div class="data-actions">
+                <button id="export-btn" type="button" class="btn btn-primary">Export JSON</button>
+                <label class="btn btn-secondary file-btn">
+                  <span id="import-label">Restore from JSON backup</span>
+                  <input id="import-file" type="file" accept="application/json,.json" hidden />
+                </label>
+                <button id="clear-all-btn" type="button" class="btn btn-danger">Clear All Data</button>
+              </div>
+              <div id="import-preview" class="import-preview hidden">
+                <h4 id="import-preview-title">Import Preview</h4>
+                <p id="import-preview-summary"></p>
+                <div class="confirm-actions">
+                  <button id="import-confirm-btn" type="button" class="btn btn-primary">Confirm Import</button>
+                  <button id="import-cancel-btn" type="button" class="btn btn-ghost">Cancel Import</button>
+                </div>
+              </div>
+              <p id="data-status" class="status-banner hidden" role="status" aria-live="polite"></p>
+            </div>
+          </section>
+        </main>
+
+        <!-- Right Panel: Two Compact Cards (Your Memory + Today) -->
+        <aside class="stage-right" aria-label="Summary cards">
+          <div class="memory-hero-card">
+            <div class="memory-card-top">
+              <h2 id="your-memory-title" class="memory-card-title">Your Memory</h2>
+              <button type="button" class="card-link-btn" data-view="memory" aria-label="Open Memory">→</button>
+            </div>
+            <div class="memory-stats-row">
+              <button type="button" class="mem-stat" data-view="memory">
+                <span id="notes-count" class="mem-num">0</span>
+                <span id="notes-title" class="mem-lbl">Notes</span>
+              </button>
+              <button type="button" class="mem-stat" data-view="memory">
+                <span id="lists-count" class="mem-num">0</span>
+                <span id="lists-title" class="mem-lbl">Lists</span>
+              </button>
+              <button type="button" class="mem-stat" data-view="tasks">
+                <span id="tasks-count" class="mem-num">0</span>
+                <span id="tasks-title" class="mem-lbl">Tasks</span>
+              </button>
+            </div>
+          </div>
+
+          <div class="soft-card today-card">
+            <div class="today-header">
+              <div>
+                <h2 id="today-title" class="today-heading">Today</h2>
+                <div id="today-date" class="today-date"></div>
+              </div>
+              <div class="ring-badge" id="today-ring" aria-label="Tasks completed">
+                <span id="today-ratio">0/0</span>
+              </div>
+            </div>
+            <ul id="today-list" class="today-list"></ul>
+            <p id="today-empty" class="empty-state">No tasks saved yet.</p>
+          </div>
+        </aside>
+      </div>
+    </div>
+  </div>
+
+  <!-- Mobile Bottom Navigation -->
+  <nav class="bottom-nav" aria-label="Mobile navigation">
+    <button type="button" class="bottom-nav-btn active" data-view="home"><span id="bnav-home">Home</span></button>
+    <button type="button" class="bottom-nav-btn" data-view="memory"><span id="bnav-memory">Memory</span></button>
+    <button type="button" class="bottom-nav-btn" data-view="tasks"><span id="bnav-tasks">Tasks</span></button>
+    <button type="button" class="bottom-nav-btn" data-view="calendar"><span id="bnav-calendar">Calendar</span></button>
+    <button type="button" class="bottom-nav-btn" data-view="settings"><span id="bnav-settings">Settings</span></button>
+  </nav>
+
+  <script src="i18n.js"></script>
+  <script src="db.js"></script>
+  <script src="parser.js"></script>
+  <script src="speech.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
