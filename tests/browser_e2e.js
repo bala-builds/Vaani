@@ -66,10 +66,12 @@ window.SpeechRecognition = MockRec;
 
     await page.goto(baseUrl, { waitUntil: "networkidle0" });
 
-    // Dismiss first-visit welcome & onboarding tour (and verify repeat visit skips them)
-    if (await page.$eval("#welcome-screen", (e) => !e.classList.contains("hidden"))) {
-      await page.click("#welcome-start-btn");
-      await page.waitForFunction(() => document.getElementById("welcome-screen").classList.contains("hidden"), { timeout: 2000 });
+    // First visit redirects to /landing.html -> click Get Started Free -> enters workspace
+    if (page.url().includes("landing.html")) {
+      await Promise.all([
+        page.waitForNavigation({ waitUntil: "networkidle0" }),
+        page.click('a[href="/"]'),
+      ]);
     }
     if (await page.$eval("#tour-tooltip", (e) => !e.classList.contains("hidden"))) {
       await page.click("#tour-skip-btn");

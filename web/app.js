@@ -1489,16 +1489,20 @@
   const TOUR_DONE_KEY = "vaani_tour_done_v1";
 
   function initWelcomeAndTour() {
-    const welcomeEl = $("welcome-screen");
-    const tourEl = $("tour-tooltip");
-    if (!welcomeEl || !tourEl) return;
-
     let welcomeDone = false;
     let tourDone = false;
     try {
       welcomeDone = localStorage.getItem(WELCOME_DONE_KEY) === "1";
       tourDone = localStorage.getItem(TOUR_DONE_KEY) === "1";
     } catch (_) {}
+
+    if (!welcomeDone) {
+      window.location.replace("/landing.html");
+      return;
+    }
+
+    const tourEl = $("tour-tooltip");
+    if (!tourEl || tourDone) return;
 
     let tourStep = 0;
     let activeTarget = null;
@@ -1558,35 +1562,13 @@
       }
     }
 
-    const startWelcome = () => {
-      try {
-        localStorage.setItem(WELCOME_DONE_KEY, "1");
-      } catch (_) {}
-      welcomeEl.classList.add("welcome-exit");
-      setTimeout(() => {
-        welcomeEl.classList.add("hidden");
-        welcomeEl.classList.remove("welcome-exit");
-        if (!tourDone) {
-          tourStep = 0;
-          showTourStep(0);
-        }
-      }, 220);
-    };
-
     $("tour-skip-btn").addEventListener("click", endTour);
     $("tour-next-btn").addEventListener("click", () => {
       tourStep += 1;
       showTourStep(tourStep);
     });
 
-    $("welcome-start-btn").addEventListener("click", startWelcome);
-    if ($("welcome-nav-btn")) $("welcome-nav-btn").addEventListener("click", startWelcome);
-
-    if (!welcomeDone) {
-      welcomeEl.classList.remove("hidden");
-    } else if (!tourDone) {
-      showTourStep(0);
-    }
+    showTourStep(0);
   }
 
   ensureActiveSession();

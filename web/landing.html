@@ -1,0 +1,561 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Vaani — Speak in any language. Remember everything.</title>
+  <link rel="icon" href="/icons/icon.svg" type="image/svg+xml" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&family=Noto+Sans+Devanagari:wght@400;500;600;700&family=Noto+Sans+Telugu:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap" rel="stylesheet" />
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          colors: {
+            obsidian: "#0D0D0F",
+            carbon: "#141416",
+            elevated: "#18181B",
+            alabaster: "#F4F4F5",
+            zincmuted: "#8E8E93",
+            emeraldaccent: "#10B981"
+          },
+          fontFamily: {
+            display: ['"Plus Jakarta Sans"', '"Noto Sans Telugu"', '"Noto Sans Devanagari"', "sans-serif"],
+            sans: ['"Inter"', '"Noto Sans Telugu"', '"Noto Sans Devanagari"', "sans-serif"],
+            mono: ['"JetBrains Mono"', "monospace"]
+          }
+        }
+      }
+    };
+  </script>
+  <style>
+    html { scroll-behavior: smooth; }
+    body {
+      background-color: #0D0D0F;
+      color: #F4F4F5;
+      font-family: "Inter", "Noto Sans Telugu", "Noto Sans Devanagari", sans-serif;
+      -webkit-font-smoothing: antialiased;
+    }
+    .heading-tight { letter-spacing: -0.035em; }
+    .hairline { border: 1px solid rgba(255, 255, 255, 0.08); }
+    .hairline-b { border-bottom: 1px solid rgba(255, 255, 255, 0.08); }
+    .hairline-t { border-top: 1px solid rgba(255, 255, 255, 0.08); }
+
+    @keyframes pulseEmerald {
+      0%, 100% { box-shadow: 0 0 0 0 rgba(16, 185, 129, 0.55); }
+      60% { box-shadow: 0 0 0 7px rgba(16, 185, 129, 0); }
+    }
+    .dot-pulse { animation: pulseEmerald 2s infinite; }
+
+    @keyframes eqWave {
+      0%, 100% { transform: scaleY(0.35); opacity: 0.55; }
+      50% { transform: scaleY(1); opacity: 1; }
+    }
+    .eq-bar {
+      transform-origin: center;
+      transition: transform 0.2s ease, opacity 0.2s ease;
+    }
+    .eq-active .eq-bar {
+      animation: eqWave 0.75s ease-in-out infinite;
+    }
+    .eq-active .eq-bar:nth-child(2) { animation-delay: 0.1s; }
+    .eq-active .eq-bar:nth-child(3) { animation-delay: 0.2s; }
+    .eq-active .eq-bar:nth-child(4) { animation-delay: 0.3s; }
+    .eq-active .eq-bar:nth-child(5) { animation-delay: 0.2s; }
+    .eq-active .eq-bar:nth-child(6) { animation-delay: 0.1s; }
+
+    .ring-arc {
+      stroke-dasharray: 113.1;
+      stroke-dashoffset: 113.1;
+      transition: stroke-dashoffset 0.35s cubic-bezier(0.22, 1, 0.36, 1);
+    }
+
+    .keycap {
+      transition: transform 0.12s ease, border-color 0.15s ease, box-shadow 0.15s ease, background-color 0.15s ease;
+    }
+    .keycap.pressed {
+      transform: translateY(2px);
+      border-color: rgba(16, 185, 129, 0.7);
+      background-color: rgba(16, 185, 129, 0.12);
+      box-shadow: 0 0 24px rgba(16, 185, 129, 0.22);
+    }
+  </style>
+</head>
+<body class="bg-obsidian text-alabaster selection:bg-emeraldaccent/25 selection:text-alabaster">
+
+  <!-- 1. Minimalist Floating Top Navigation (64px) -->
+  <header class="sticky top-0 z-50 h-16 bg-obsidian/80 backdrop-blur-xl hairline-b">
+    <div class="max-w-6xl mx-auto h-full px-4 sm:px-6 flex items-center justify-between gap-4">
+      <a href="#" class="flex items-center gap-2.5 group">
+        <span class="w-8 h-8 rounded-lg bg-elevated hairline flex items-center justify-center text-emeraldaccent">
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round">
+            <line x1="4" y1="10" x2="4" y2="14" />
+            <line x1="9" y1="6" x2="9" y2="18" />
+            <line x1="14" y1="4" x2="14" y2="20" />
+            <line x1="19" y1="8" x2="19" y2="16" />
+          </svg>
+        </span>
+        <span class="font-display font-bold text-lg tracking-tight">Vaani</span>
+      </a>
+
+      <nav class="hidden md:flex items-center gap-7 text-sm text-zincmuted">
+        <a href="#capabilities" class="hover:text-alabaster transition-colors">Capabilities</a>
+        <a href="#multilingual" class="hover:text-alabaster transition-colors">Multilingual</a>
+        <a href="#privacy" class="hover:text-alabaster transition-colors">Privacy</a>
+        <a href="#needle3" class="hover:text-alabaster transition-colors">Needle 3</a>
+      </nav>
+
+      <div class="flex items-center gap-2.5">
+        <button id="signin-toast-btn" type="button" class="hidden sm:inline-flex px-3.5 py-1.5 rounded-full text-sm font-medium text-zincmuted hover:text-alabaster transition-colors">
+          Sign In
+        </button>
+        <a href="/" class="inline-flex items-center gap-1.5 px-4 py-2 rounded-full bg-alabaster text-obsidian text-sm font-semibold hover:bg-white transition-all hover:scale-[1.02]">
+          <span>Launch Workspace</span>
+          <span aria-hidden="true">→</span>
+        </a>
+      </div>
+    </div>
+  </header>
+
+  <main class="relative overflow-hidden">
+    <!-- Subtle ambient top glow -->
+    <div class="pointer-events-none absolute -top-24 left-1/2 -translate-x-1/2 w-[780px] h-[360px] rounded-full bg-emeraldaccent/10 blur-[120px]"></div>
+
+    <!-- 2. Hero Section & Interactive Wispr + ChatGPT Product Showcase -->
+    <section class="relative max-w-6xl mx-auto px-4 sm:px-6 pt-14 sm:pt-20 pb-20">
+      <div class="flex flex-col items-center text-center max-w-3xl mx-auto">
+        <div class="inline-flex items-center gap-2.5 px-3.5 py-1.5 rounded-full bg-elevated hairline font-mono text-[11px] tracking-wider uppercase text-zincmuted mb-7">
+          <span class="w-2 h-2 rounded-full bg-emeraldaccent dot-pulse"></span>
+          <span>NEEDLE 3 · ON-DEVICE ACOUSTIC ENGINE</span>
+        </div>
+
+        <h1 class="font-display heading-tight text-4xl sm:text-6xl font-extrabold leading-[1.06] text-alabaster mb-5">
+          Speak in any language.<br />
+          <span class="text-zincmuted">Remember everything.</span>
+        </h1>
+
+        <p class="text-base sm:text-lg text-zincmuted max-w-2xl leading-relaxed mb-8">
+          Voice-first personal memory and task assistant built for English, తెలుగు, and हिन्दी. Dictate naturally, review before anything saves, and ask back across languages.
+        </p>
+
+        <div class="flex flex-wrap items-center justify-center gap-3 mb-14">
+          <a href="/" class="inline-flex items-center gap-2 px-6 py-3 rounded-full bg-alabaster text-obsidian text-sm font-semibold hover:bg-white transition-all hover:-translate-y-0.5">
+            <span>Get Started Free</span>
+            <span aria-hidden="true">→</span>
+          </a>
+          <a href="#sandbox" class="inline-flex items-center gap-2 px-6 py-3 rounded-full bg-elevated hairline text-alabaster text-sm font-medium hover:bg-carbon transition-colors">
+            <span>Try Live Demo</span>
+          </a>
+        </div>
+      </div>
+
+      <!-- Playable Product Sandbox Card -->
+      <div id="sandbox" class="rounded-2xl bg-carbon hairline shadow-2xl overflow-hidden">
+        <!-- Window Chrome -->
+        <div class="h-11 px-4 flex items-center justify-between hairline-b bg-elevated/50">
+          <div class="flex items-center gap-2">
+            <span class="w-2.5 h-2.5 rounded-full bg-white/15"></span>
+            <span class="w-2.5 h-2.5 rounded-full bg-white/15"></span>
+            <span class="w-2.5 h-2.5 rounded-full bg-white/15"></span>
+            <span class="ml-2 font-mono text-xs text-zincmuted">vaani.local · workspace</span>
+          </div>
+          <div class="flex items-center gap-1.5">
+            <button type="button" data-preset="te" class="preset-btn px-3 py-1 rounded-full text-xs font-medium bg-elevated hairline text-alabaster hover:border-emeraldaccent/50 transition-colors">తెలుగు</button>
+            <button type="button" data-preset="hi" class="preset-btn px-3 py-1 rounded-full text-xs font-medium bg-elevated hairline text-zincmuted hover:text-alabaster transition-colors">हिन्दी</button>
+            <button type="button" data-preset="en" class="preset-btn px-3 py-1 rounded-full text-xs font-medium bg-elevated hairline text-zincmuted hover:text-alabaster transition-colors">English</button>
+          </div>
+        </div>
+
+        <div class="grid grid-cols-1 lg:grid-cols-12">
+          <!-- Left: Wispr Dictation + ChatGPT Response Canvas -->
+          <div class="lg:col-span-8 p-5 sm:p-6 flex flex-col justify-between min-h-[340px] border-b lg:border-b-0 lg:border-r border-white/[0.08]">
+            <div class="space-y-4">
+              <div class="flex justify-end">
+                <div id="demo-user-msg" class="max-w-[85%] px-4 py-2.5 rounded-2xl rounded-br-sm bg-elevated hairline text-sm text-alabaster">
+                  నా కిరాణా జాబితాలో పాలు మరియు గుడ్లు చేర్చు
+                </div>
+              </div>
+
+              <div class="flex items-start gap-3">
+                <span class="w-7 h-7 rounded-lg bg-emeraldaccent/15 text-emeraldaccent flex items-center justify-center shrink-0 mt-0.5">
+                  <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round">
+                    <line x1="4" y1="10" x2="4" y2="14" /><line x1="9" y1="6" x2="9" y2="18" /><line x1="14" y1="4" x2="14" y2="20" /><line x1="19" y1="8" x2="19" y2="16" />
+                  </svg>
+                </span>
+                <div class="flex-1 min-w-0 space-y-2.5">
+                  <div class="font-mono text-[11px] uppercase tracking-wider text-zincmuted flex items-center gap-2">
+                    <span>Vaani</span>
+                    <span id="demo-engine-tag" class="text-emeraldaccent">· te-IN</span>
+                  </div>
+                  <p id="demo-ai-msg" class="text-sm text-alabaster/90 leading-relaxed">
+                    Understood: Add <span class="text-alabaster font-semibold">Milk, Eggs</span> to your <span class="text-alabaster font-semibold">Grocery</span> list. Confirm below to save locally.
+                  </p>
+                  <div id="demo-confirm-chip" class="inline-flex flex-wrap items-center gap-2 px-3 py-2 rounded-xl bg-elevated hairline text-xs">
+                    <span class="px-2 py-0.5 rounded-full bg-emeraldaccent/15 text-emeraldaccent font-mono">Confirm &amp; Save</span>
+                    <span class="text-zincmuted">Grocery · 2 items</span>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <!-- Inline Wispr Flow Dictation Bar -->
+            <div class="mt-6 px-4 py-2.5 rounded-full bg-elevated hairline flex items-center justify-between gap-3">
+              <div id="demo-eq" class="flex items-center gap-1 h-5 shrink-0 eq-active" aria-hidden="true">
+                <span class="eq-bar w-1 h-4 rounded-full bg-emeraldaccent"></span>
+                <span class="eq-bar w-1 h-5 rounded-full bg-emeraldaccent"></span>
+                <span class="eq-bar w-1 h-3 rounded-full bg-emeraldaccent"></span>
+                <span class="eq-bar w-1 h-5 rounded-full bg-emeraldaccent"></span>
+                <span class="eq-bar w-1 h-4 rounded-full bg-emeraldaccent"></span>
+                <span class="eq-bar w-1 h-3 rounded-full bg-emeraldaccent"></span>
+              </div>
+              <span id="demo-stream-text" class="text-xs sm:text-sm text-zincmuted truncate flex-1">
+                Tap a language preset above to stream live dictation…
+              </span>
+              <span class="font-mono text-[11px] text-emeraldaccent shrink-0">LIVE</span>
+            </div>
+          </div>
+
+          <!-- Right: Synced Memory & Today's Agenda Mini-Panel -->
+          <div class="lg:col-span-4 p-5 sm:p-6 bg-obsidian/40 flex flex-col justify-between gap-5">
+            <div>
+              <div class="flex items-center justify-between mb-4">
+                <div>
+                  <div class="font-display font-bold text-sm text-alabaster">Memory &amp; Today</div>
+                  <div class="font-mono text-[11px] text-zincmuted">Sun, 29 Nov</div>
+                </div>
+                <div class="relative w-11 h-11 flex items-center justify-center">
+                  <svg class="-rotate-90" viewBox="0 0 44 44" width="44" height="44">
+                    <circle cx="22" cy="22" r="18" fill="none" stroke="rgba(255,255,255,0.08)" stroke-width="3.5" />
+                    <circle id="demo-ring-arc" class="ring-arc" cx="22" cy="22" r="18" fill="none" stroke="#10B981" stroke-width="3.5" stroke-linecap="round" />
+                  </svg>
+                  <span id="demo-ring-text" class="absolute font-mono text-[11px] font-semibold">0/4</span>
+                </div>
+              </div>
+
+              <div class="grid grid-cols-3 gap-2 mb-4 text-center">
+                <div class="p-2 rounded-xl bg-elevated hairline">
+                  <div class="font-mono text-sm font-bold">1</div>
+                  <div class="text-[11px] text-zincmuted">Note</div>
+                </div>
+                <div class="p-2 rounded-xl bg-elevated hairline">
+                  <div class="font-mono text-sm font-bold">1</div>
+                  <div class="text-[11px] text-zincmuted">List</div>
+                </div>
+                <div class="p-2 rounded-xl bg-elevated hairline">
+                  <div class="font-mono text-sm font-bold">4</div>
+                  <div class="text-[11px] text-zincmuted">Tasks</div>
+                </div>
+              </div>
+
+              <ul id="demo-agenda-list" class="space-y-2 text-sm">
+                <li class="flex items-center justify-between gap-2 py-1.5 border-b border-white/[0.06]">
+                  <label class="flex items-center gap-2.5 cursor-pointer min-w-0">
+                    <input type="checkbox" class="demo-task-cb w-4 h-4 accent-emeraldaccent rounded cursor-pointer" />
+                    <span class="truncate">రమేష్కు కాల్ చేయండి</span>
+                  </label>
+                  <span class="font-mono text-[11px] text-zincmuted shrink-0">18:00</span>
+                </li>
+                <li class="flex items-center justify-between gap-2 py-1.5 border-b border-white/[0.06]">
+                  <label class="flex items-center gap-2.5 cursor-pointer min-w-0">
+                    <input type="checkbox" class="demo-task-cb w-4 h-4 accent-emeraldaccent rounded cursor-pointer" />
+                    <span class="truncate">रमेश को फोन करना</span>
+                  </label>
+                  <span class="font-mono text-[11px] text-zincmuted shrink-0">18:00</span>
+                </li>
+                <li class="flex items-center justify-between gap-2 py-1.5 border-b border-white/[0.06]">
+                  <label class="flex items-center gap-2.5 cursor-pointer min-w-0">
+                    <input type="checkbox" class="demo-task-cb w-4 h-4 accent-emeraldaccent rounded cursor-pointer" />
+                    <span class="truncate">Call Ramesh</span>
+                  </label>
+                  <span class="font-mono text-[11px] text-zincmuted shrink-0">18:00</span>
+                </li>
+                <li class="flex items-center justify-between gap-2 py-1.5">
+                  <label class="flex items-center gap-2.5 cursor-pointer min-w-0">
+                    <input type="checkbox" class="demo-task-cb w-4 h-4 accent-emeraldaccent rounded cursor-pointer" />
+                    <span class="truncate">Exam</span>
+                  </label>
+                  <span class="font-mono text-[11px] text-zincmuted shrink-0">Dec 4</span>
+                </li>
+              </ul>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 3. Asymmetric 3-Card Bento Grid -->
+    <section id="capabilities" class="max-w-6xl mx-auto px-4 sm:px-6 py-16">
+      <div class="mb-10">
+        <div class="font-mono text-xs uppercase tracking-widest text-emeraldaccent mb-2">Capabilities</div>
+        <h2 class="font-display heading-tight text-2xl sm:text-4xl font-bold">Built for how India actually speaks.</h2>
+      </div>
+
+      <div class="grid grid-cols-1 md:grid-cols-3 gap-5">
+        <!-- Card 1 (Wide): Instant Multilingual Dictation -->
+        <article id="multilingual" class="md:col-span-2 rounded-2xl bg-carbon hairline p-6 sm:p-7 flex flex-col justify-between gap-6">
+          <div class="flex flex-wrap items-start justify-between gap-4">
+            <div>
+              <h3 class="font-display text-xl font-bold mb-2">Instant Multilingual Dictation</h3>
+              <p class="text-sm text-zincmuted max-w-lg leading-relaxed">
+                Switch seamlessly between English, తెలుగు, and हिन्दी — or save an item in Hindi and ask it back in Telugu without touching a single setting.
+              </p>
+            </div>
+            <div class="inline-flex p-1 rounded-full bg-elevated hairline">
+              <button type="button" data-bento-lang="en" class="bento-lang-btn px-3 py-1 rounded-full text-xs font-medium bg-alabaster text-obsidian transition-colors">English</button>
+              <button type="button" data-bento-lang="te" class="bento-lang-btn px-3 py-1 rounded-full text-xs font-medium text-zincmuted hover:text-alabaster transition-colors">తెలుగు</button>
+              <button type="button" data-bento-lang="hi" class="bento-lang-btn px-3 py-1 rounded-full text-xs font-medium text-zincmuted hover:text-alabaster transition-colors">हिन्दी</button>
+            </div>
+          </div>
+
+          <div class="p-4 rounded-xl bg-elevated hairline flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div id="bento-phrase" class="text-sm font-medium text-alabaster">
+              "Remind me to pay electricity bill tomorrow at 9 AM"
+            </div>
+            <span id="bento-route" class="font-mono text-xs text-emeraldaccent shrink-0">→ Task · Tomorrow 09:00</span>
+          </div>
+        </article>
+
+        <!-- Card 2: Zero-Friction Memory Vault -->
+        <article class="rounded-2xl bg-carbon hairline p-6 sm:p-7 flex flex-col justify-between gap-5">
+          <div>
+            <h3 class="font-display text-xl font-bold mb-2">Zero-Friction Memory Vault</h3>
+            <p class="text-sm text-zincmuted leading-relaxed">
+              Spoken thoughts are automatically structured into three clean local stores — always with mandatory confirmation before saving.
+            </p>
+          </div>
+          <div class="space-y-2 font-mono text-xs">
+            <div class="flex items-center justify-between px-3 py-2.5 rounded-xl bg-elevated hairline">
+              <span>Notes</span>
+              <span class="text-zincmuted">Free-text ideas</span>
+            </div>
+            <div class="flex items-center justify-between px-3 py-2.5 rounded-xl bg-elevated hairline">
+              <span>Lists</span>
+              <span class="text-zincmuted">Grocery · Travel</span>
+            </div>
+            <div class="flex items-center justify-between px-3 py-2.5 rounded-xl bg-elevated hairline">
+              <span>Tasks</span>
+              <span class="text-emeraldaccent">Due dates &amp; 24h</span>
+            </div>
+          </div>
+        </article>
+
+        <!-- Card 3: Local-First Privacy (Needle 3) -->
+        <article id="privacy" class="md:col-span-3 rounded-2xl bg-carbon hairline p-6 sm:p-7 grid grid-cols-1 md:grid-cols-12 gap-6 items-center">
+          <div id="needle3" class="md:col-span-7">
+            <div class="font-mono text-xs uppercase tracking-wider text-emeraldaccent mb-2">Needle 3 · Local-First Architecture</div>
+            <h3 class="font-display text-xl sm:text-2xl font-bold mb-2">Private by design. Fast on device.</h3>
+            <p class="text-sm text-zincmuted leading-relaxed max-w-xl">
+              Cactus Needle 3 parses English commands locally with grammar-constrained tool calling, while all notes, lists, and tasks live in your browser’s IndexedDB — no login, no account, and full JSON export anytime.
+            </p>
+          </div>
+          <div class="md:col-span-5 grid grid-cols-2 gap-3 font-mono">
+            <div class="p-4 rounded-xl bg-elevated hairline">
+              <div class="text-2xl font-bold text-emeraldaccent">&lt; 40ms</div>
+              <div class="text-xs text-zincmuted mt-1">Acoustic parse latency</div>
+            </div>
+            <div class="p-4 rounded-xl bg-elevated hairline">
+              <div class="text-2xl font-bold text-alabaster">0 Bytes</div>
+              <div class="text-xs text-zincmuted mt-1">Raw audio stored in cloud</div>
+            </div>
+          </div>
+        </article>
+      </div>
+    </section>
+
+    <!-- 4. Flow-State Keyboard Shortcut Playground -->
+    <section class="max-w-6xl mx-auto px-4 sm:px-6 py-12">
+      <div class="rounded-2xl bg-carbon hairline p-6 sm:p-10 flex flex-col md:flex-row items-center justify-between gap-8">
+        <div class="max-w-md">
+          <div class="font-mono text-xs uppercase tracking-widest text-zincmuted mb-2">Flow-State Controls</div>
+          <h2 class="font-display heading-tight text-2xl sm:text-3xl font-bold mb-3">Keep your hands in flow.</h2>
+          <p class="text-sm text-zincmuted leading-relaxed">
+            Press <span class="text-alabaster font-mono">Space</span> to dictate or <span class="text-alabaster font-mono">⌘K</span> to open a new session and search memory. Try pressing the keys or clicking the keycaps.
+          </p>
+        </div>
+
+        <div class="flex flex-wrap items-center justify-center gap-4">
+          <button id="keycap-space" type="button" class="keycap px-7 py-4 rounded-2xl bg-elevated hairline flex flex-col items-center gap-1.5 min-w-[150px]">
+            <span class="font-mono text-base font-semibold text-alabaster">Space</span>
+            <span id="keycap-space-lbl" class="text-xs text-zincmuted">Press to dictate</span>
+          </button>
+          <button id="keycap-cmdk" type="button" class="keycap px-7 py-4 rounded-2xl bg-elevated hairline flex flex-col items-center gap-1.5 min-w-[150px]">
+            <span class="font-mono text-base font-semibold text-alabaster">⌘K</span>
+            <span id="keycap-cmdk-lbl" class="text-xs text-zincmuted">New session &amp; search</span>
+          </button>
+        </div>
+      </div>
+    </section>
+
+    <!-- 5. Final Conversion CTA & Minimalist Footer -->
+    <section class="max-w-4xl mx-auto px-4 sm:px-6 pt-14 pb-20 text-center">
+      <h2 class="font-display heading-tight text-3xl sm:text-5xl font-bold mb-4">Ready to clear your head?</h2>
+      <p class="text-sm sm:text-base text-zincmuted mb-8">Start speaking in English, తెలుగు, or हिन्दी — no sign-up required.</p>
+      <a href="/" class="inline-flex items-center gap-2 px-7 py-3.5 rounded-full bg-alabaster text-obsidian text-sm font-semibold hover:bg-white transition-all hover:-translate-y-0.5">
+        <span>Launch Vaani Workspace</span>
+        <span aria-hidden="true">→</span>
+      </a>
+    </section>
+  </main>
+
+  <footer class="hairline-t py-7 px-4 sm:px-6">
+    <div class="max-w-6xl mx-auto flex flex-col sm:flex-row items-center justify-between gap-3 text-xs text-zincmuted">
+      <span>Vaani · Voice-First AI Memory for India</span>
+      <span class="font-mono">Local-first IndexedDB · Needle 3 · Keyless Docker Start</span>
+    </div>
+  </footer>
+
+  <!-- Subtle Sign-In Toast -->
+  <div id="signin-toast" class="fixed bottom-5 right-5 z-50 hidden px-4 py-2.5 rounded-xl bg-elevated hairline text-xs text-alabaster shadow-xl">
+    No account needed — Vaani stores everything privately in your browser.
+  </div>
+
+  <script>
+    (function () {
+      "use strict";
+
+      const PRESETS = {
+        te: {
+          tag: "· te-IN",
+          user: "నా కిరాణా జాబితాలో పాలు మరియు గుడ్లు చేర్చు",
+          ai: 'Understood: Add <span class="text-alabaster font-semibold">Milk, Eggs</span> to your <span class="text-alabaster font-semibold">Grocery</span> list. Confirm below to save locally.',
+          chip: "Grocery · 2 items",
+          stream: "Streaming Telugu dictation via Needle 3 + Scribe…"
+        },
+        hi: {
+          tag: "· hi-IN",
+          user: "किराने की लिस्ट में दूध और अंडे जोड़ो",
+          ai: 'Understood: Add <span class="text-alabaster font-semibold">दूध, अंडे</span> to your <span class="text-alabaster font-semibold">Grocery</span> list. Confirm below to save locally.',
+          chip: "Grocery · 2 items",
+          stream: "Streaming Hindi dictation via Needle 3 + Scribe…"
+        },
+        en: {
+          tag: "· en-IN",
+          user: "Remind me to call Ramesh at 6 PM today",
+          ai: 'Understood: Create task <span class="text-alabaster font-semibold">Call Ramesh</span> due <span class="text-alabaster font-semibold">Today 18:00</span>. Confirm below to save.',
+          chip: "Task · Today 18:00",
+          stream: "Streaming English dictation via Needle 3…"
+        }
+      };
+
+      let streamTimer = null;
+      function applyPreset(key) {
+        const p = PRESETS[key] || PRESETS.te;
+        document.querySelectorAll(".preset-btn").forEach((b) => {
+          const active = b.dataset.preset === key;
+          b.classList.toggle("text-alabaster", active);
+          b.classList.toggle("border-emeraldaccent/50", active);
+          b.classList.toggle("text-zincmuted", !active);
+        });
+        document.getElementById("demo-engine-tag").textContent = p.tag;
+        document.getElementById("demo-user-msg").textContent = p.user;
+        document.getElementById("demo-ai-msg").innerHTML = p.ai;
+        document.getElementById("demo-confirm-chip").innerHTML =
+          '<span class="px-2 py-0.5 rounded-full bg-emeraldaccent/15 text-emeraldaccent font-mono">Confirm &amp; Save</span>' +
+          '<span class="text-zincmuted">' + p.chip + "</span>";
+
+        const streamEl = document.getElementById("demo-stream-text");
+        if (streamTimer) clearInterval(streamTimer);
+        const words = p.stream.split(" ");
+        let i = 0;
+        streamEl.textContent = "";
+        streamTimer = setInterval(() => {
+          i += 1;
+          streamEl.textContent = words.slice(0, i).join(" ");
+          if (i >= words.length) clearInterval(streamTimer);
+        }, 75);
+      }
+
+      document.querySelectorAll(".preset-btn").forEach((btn) => {
+        btn.addEventListener("click", () => applyPreset(btn.dataset.preset));
+      });
+
+      // Live SVG Progress Ring for Today's Agenda
+      const checkboxes = Array.from(document.querySelectorAll(".demo-task-cb"));
+      const ringArc = document.getElementById("demo-ring-arc");
+      const ringText = document.getElementById("demo-ring-text");
+      function updateRing() {
+        const total = checkboxes.length;
+        const done = checkboxes.filter((cb) => cb.checked).length;
+        ringText.textContent = done + "/" + total;
+        ringArc.style.strokeDashoffset = String(113.1 * (1 - done / total));
+        checkboxes.forEach((cb) => {
+          const labelSpan = cb.parentElement.querySelector("span");
+          labelSpan.classList.toggle("line-through", cb.checked);
+          labelSpan.classList.toggle("text-zincmuted", cb.checked);
+        });
+      }
+      checkboxes.forEach((cb) => cb.addEventListener("change", updateRing));
+      updateRing();
+
+      // Bento Multilingual Switcher
+      const BENTO = {
+        en: {
+          phrase: '"Remind me to pay electricity bill tomorrow at 9 AM"',
+          route: "→ Task · Tomorrow 09:00"
+        },
+        te: {
+          phrase: '"రేపు ఉదయం 9 గంటలకు కరెంట్ బిల్లు కట్టమని గుర్తు చేయి"',
+          route: "→ Task · రేపు 09:00"
+        },
+        hi: {
+          phrase: '"कल सुबह 9 बजे बिजली का बिल भरने की याद दिलाना"',
+          route: "→ Task · कल 09:00"
+        }
+      };
+      document.querySelectorAll(".bento-lang-btn").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          const d = BENTO[btn.dataset.bentoLang] || BENTO.en;
+          document.querySelectorAll(".bento-lang-btn").forEach((b) => {
+            const active = b === btn;
+            b.classList.toggle("bg-alabaster", active);
+            b.classList.toggle("text-obsidian", active);
+            b.classList.toggle("text-zincmuted", !active);
+          });
+          document.getElementById("bento-phrase").textContent = d.phrase;
+          document.getElementById("bento-route").textContent = d.route;
+        });
+      });
+
+      // Keyboard Shortcut Playground
+      const spaceKey = document.getElementById("keycap-space");
+      const cmdkKey = document.getElementById("keycap-cmdk");
+      function flashKey(el, lblId, tempText, origText) {
+        el.classList.add("pressed");
+        document.getElementById(lblId).textContent = tempText;
+        setTimeout(() => {
+          el.classList.remove("pressed");
+          document.getElementById(lblId).textContent = origText;
+        }, 700);
+      }
+      spaceKey.addEventListener("click", () => flashKey(spaceKey, "keycap-space-lbl", "Dictation active!", "Press to dictate"));
+      cmdkKey.addEventListener("click", () => flashKey(cmdkKey, "keycap-cmdk-lbl", "New session ready!", "New session & search"));
+      document.addEventListener("keydown", (e) => {
+        if (e.code === "Space" && document.activeElement === document.body) {
+          e.preventDefault();
+          flashKey(spaceKey, "keycap-space-lbl", "Dictation active!", "Press to dictate");
+        }
+        if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
+          e.preventDefault();
+          flashKey(cmdkKey, "keycap-cmdk-lbl", "New session ready!", "New session & search");
+        }
+      });
+
+      // Mark welcome seen when launching workspace so / opens the app directly
+      document.querySelectorAll('a[href="/"]').forEach((link) => {
+        link.addEventListener("click", () => {
+          try { localStorage.setItem("vaani_welcome_done_v1", "1"); } catch (_) {}
+        });
+      });
+
+      // Sign-In Toast
+      document.getElementById("signin-toast-btn").addEventListener("click", () => {
+        const toast = document.getElementById("signin-toast");
+        toast.classList.remove("hidden");
+        setTimeout(() => toast.classList.add("hidden"), 2600);
+      });
+    })();
+  </script>
+</body>
+</html>
