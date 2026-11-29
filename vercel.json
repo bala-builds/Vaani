@@ -8,7 +8,6 @@
     },
     "web": {
       "root": "web",
-      "framework": null,
       "outputDirectory": "."
     }
   },
