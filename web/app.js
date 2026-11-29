@@ -227,9 +227,9 @@
   }
 
   async function showReply(message, shouldSpeak, allowUndo, overrideLang) {
-    appendSessionTurn("assistant", message, overrideLang || state.lang);
     $("reply-text").textContent = message;
     $("reply-box").classList.remove("hidden");
+    appendSessionTurn("assistant", message, overrideLang || state.lang);
     $("voice-mode-pill").classList.add("hidden");
     $("reply-box").scrollIntoView({ behavior: "smooth", block: "center" });
     $("undo-btn").classList.toggle("hidden", !allowUndo);
@@ -1283,7 +1283,16 @@
       thread.classList.add("hidden");
       return;
     }
-    active.messages.forEach((m) => {
+    const replyVisible = !$("reply-box").classList.contains("hidden");
+    const msgsToRender =
+      replyVisible && active.messages[active.messages.length - 1].role === "assistant"
+        ? active.messages.slice(0, -1)
+        : active.messages;
+    if (msgsToRender.length === 0) {
+      thread.classList.add("hidden");
+      return;
+    }
+    msgsToRender.forEach((m) => {
       const bubble = document.createElement("div");
       bubble.className = "chat-msg " + (m.role === "user" ? "user" : "assistant");
       const roleEl = document.createElement("span");
