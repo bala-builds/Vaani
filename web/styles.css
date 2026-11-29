@@ -693,3 +693,6 @@ button:focus-visible, input:focus-visible, select:focus-visible {
   }
   .bottom-nav-btn.active { background: var(--elevated); color: var(--primary); }
 }
+
+.interim-text { margin: 8px 4px 0; font-size: 0.95rem; font-style: italic; opacity: 0.75; text-align: center; word-break: break-word; }
+.assistant-hint { margin: 10px 4px 0; padding: 8px 12px; font-size: 0.82rem; line-height: 1.4; border-radius: 10px; border: 1px dashed currentColor; opacity: 0.8; text-align: center; }

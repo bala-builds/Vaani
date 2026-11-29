@@ -1,7 +1,10 @@
-import base64
+import asyncio
+import hashlib
+import io
 import json
 import os
 import re
+from collections import OrderedDict
 from typing import Any, Dict, List, Optional
 
 from fastapi import FastAPI, HTTPException
@@ -35,7 +38,13 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
-GEMINI_MODELS = ["gemini-3.5-flash-lite", "gemini-4-hydrogen"]
+# Override with GEMINI_MODELS="model-a,model-b" (comma separated, tried in order).
+# Defaults are free-tier models listed at https://aistudio.google.com/docs/models
+GEMINI_MODELS = [
+    m.strip()
+    for m in os.environ.get("GEMINI_MODELS", "gemini-3.8-flash,gemini-3.5-flash-lite").split(",")
+    if m.strip()
+]
 
 LANG_META = {
     "en-IN": {
@@ -64,9 +73,15 @@ class AnswerRequest(BaseModel):
     saved_records: Dict[str, Any]
 
 
+class ChatTurn(BaseModel):
+    role: str  # "user" or "assistant"
+    text: str
+
+
 class ChatRequest(BaseModel):
     question: str
     lang: str = "en-IN"
+    history: List[ChatTurn] = []
 
 
 class TTSRequest(BaseModel):
@@ -186,10 +201,13 @@ def health():
     gemini = get_gemini_client()
     return {
         "status": "ok",
+        "tts_engines": TTS_ENGINES,
+        "tts_ready": True,
         "tool_engine": "cactus-needle-3",
-        "answer_engine": GEMINI_MODELS[0],
+        "answer_engine": GEMINI_MODELS[0] if GEMINI_MODELS else None,
         "needle_ready": agent is not None,
         "gemini_ready": gemini is not None,
+        "assistant_ready": gemini is not None,
         "needle_error": _agent_error,
         "gemini_error": _gemini_error,
     }
@@ -266,20 +284,61 @@ def parse_command(req: ParseRequest):
         raise HTTPException(status_code=503, detail=f"Needle execution error: {exc}")
 
 
+def _gemini_generate(system_instruction: str, contents: Any) -> Dict[str, str]:
+    """Call Gemini with the configured models, in order. Raises HTTPException with a machine-readable code."""
+    client = get_gemini_client()
+    if client is None:
+        code = "no_key" if not os.environ.get("GEMINI_API_KEY", "").strip() else "client_error"
+        raise HTTPException(
+            status_code=503,
+            detail={"code": code, "message": f"Gemini API is not ready: {_gemini_error or 'unavailable'}"},
+        )
+
+    last_exc: Optional[Exception] = None
+    for model_name in GEMINI_MODELS:
+        # 1) Interactions API (what this project was first written against)
+        try:
+            if hasattr(client, "interactions"):
+                interaction = client.interactions.create(
+                    model=model_name,
+                    system_instruction=system_instruction,
+                    input=contents if isinstance(contents, str) else json.dumps(contents, ensure_ascii=False),
+                    store=False,
+                )
+                text = (getattr(interaction, "output_text", None) or "").strip()
+                if text:
+                    return {"engine": model_name, "answer": text}
+        except Exception as exc:
+            last_exc = exc
+        # 2) Classic generate_content API as a second route for the same model
+        try:
+            from google.genai import types as genai_types
+
+            resp = client.models.generate_content(
+                model=model_name,
+                contents=contents,
+                config=genai_types.GenerateContentConfig(system_instruction=system_instruction),
+            )
+            text = (getattr(resp, "text", None) or "").strip()
+            if text:
+                return {"engine": model_name, "answer": text}
+        except Exception as exc:
+            last_exc = exc
+
+    msg = str(last_exc) if last_exc else "empty response"
+    code = "quota" if any(k in msg.lower() for k in ("429", "quota", "resource_exhausted", "rate")) else "gemini_error"
+    if any(k in msg.lower() for k in ("api key", "api_key_invalid", "permission", "401", "403")):
+        code = "bad_key"
+    raise HTTPException(status_code=503, detail={"code": code, "message": f"Gemini API error: {msg[:300]}"})
+
+
 @app.post("/answer")
 def generate_answer(req: AnswerRequest):
-    """Use Gemini API (gemini-4-hydrogen) to synthesize a grounded spoken answer from saved records."""
+    """Synthesize a grounded spoken answer from the user's saved records (Gemini)."""
     meta = LANG_META.get(req.lang, LANG_META["en-IN"])
 
     if not req.saved_records or not req.saved_records.get("found"):
         return {"engine": "grounded-guard", "answer": meta["unknown"]}
-
-    client = get_gemini_client()
-    if client is None:
-        raise HTTPException(
-            status_code=503,
-            detail=f"Gemini API is not ready: {_gemini_error or 'unavailable'}",
-        )
 
     system_instruction = (
         "You are Vaani, a voice-first memory assistant. "
@@ -288,133 +347,111 @@ def generate_answer(req: AnswerRequest):
         f"2. Respond in {meta['name']} in 1-2 short, clear sentences suitable for voice playback.\n"
         f"3. If saved_records does not contain the answer, reply with the exact text: {meta['unknown']}"
     )
-
     prompt = (
         f"User question ({req.lang}): {req.question}\n\n"
         f"saved_records:\n{json.dumps(req.saved_records, ensure_ascii=False)}"
     )
-
-    last_exc: Optional[Exception] = None
-    for model_name in GEMINI_MODELS:
-        try:
-            interaction = client.interactions.create(
-                model=model_name,
-                system_instruction=system_instruction,
-                input=prompt,
-                store=False,
-            )
-            answer_text = (getattr(interaction, "output_text", None) or "").strip()
-            if answer_text:
-                return {"engine": model_name, "answer": answer_text}
-        except Exception as exc:
-            last_exc = exc
-            continue
-
-    raise HTTPException(status_code=503, detail=f"Gemini API error: {last_exc}")
-
-
-@app.post("/tts")
-def synthesize_speech(req: TTSRequest):
-    """Use Gemini 3.8 Flash Lite TTS (v1beta) to generate realistic speech audio for English, Hindi, and Telugu."""
-    text = (req.text or "").strip()
-    if not text:
-        raise HTTPException(status_code=400, detail="Empty text")
-
-    api_key = os.environ.get("GEMINI_API_KEY", "").strip()
-    if not GENAI_AVAILABLE or not api_key:
-        raise HTTPException(status_code=503, detail="Gemini TTS is not configured")
-
-    try:
-        tts_client = genai.Client(api_key=api_key, http_options={"api_version": "v1beta"})
-        interaction = tts_client.interactions.create(
-            model="gemini-3.8-flash-lite-tts",
-            input=text,
-            response_modalities=["audio"],
-            store=False,
-        )
-        audio = getattr(interaction, "output_audio", None)
-        if not audio or not getattr(audio, "data", None):
-            raise HTTPException(status_code=502, detail="Empty audio from Gemini TTS")
-
-        raw_data = audio.data
-        audio_bytes = base64.b64decode(raw_data) if isinstance(raw_data, str) else bytes(raw_data)
-        mime_type = getattr(audio, "mime_type", None) or "audio/wav"
-        return Response(content=audio_bytes, media_type=mime_type)
-    except HTTPException:
-        raise
-    except Exception as exc:
-        raise HTTPException(status_code=503, detail=f"Gemini TTS error: {exc}")
+    return _gemini_generate(system_instruction, prompt)
 
 
 @app.post("/chat")
 def assistant_chat(req: ChatRequest):
-    """Use Gemini API to answer general knowledge / assistant questions in the user's language."""
+    """General assistant: answers any question in the user's selected language (Gemini)."""
     question = (req.question or "").strip()
     if not question:
         raise HTTPException(status_code=400, detail="Empty question")
-
     meta = LANG_META.get(req.lang, LANG_META["en-IN"])
-    client = get_gemini_client()
-    if client is None:
-        raise HTTPException(
-            status_code=503,
-            detail=f"Gemini API is not ready: {_gemini_error or 'unavailable'}",
-        )
 
     system_instruction = (
-        "You are Vaani, a capable, friendly, and honest voice-first AI assistant. "
-        "You can answer any general knowledge question, explain concepts, help brainstorm, and create drafts, plans, messages, or ideas. "
-        f"Respond in {meta['name']} in 1-4 clear, natural sentences suitable for voice playback. "
-        "If a question requires live real-time data you do not have (like today's live stock price or current weather), say so honestly."
+        "You are Vaani, a capable, friendly and honest voice-first AI assistant for people in India. "
+        "Answer any question: general knowledge, explanations, maths, writing, planning, advice, coding help, translation. "
+        f"Reply in {meta['name']} unless the user clearly asks for another language. "
+        "Give a direct, complete answer. Keep it short enough to be read aloud (usually 2-5 sentences); "
+        "use plain sentences, no markdown, no bullet symbols, no emojis. "
+        "If you need live data you do not have (today's prices, weather, scores), say so plainly and give what you do know. "
+        "Never claim to have saved or changed anything: saving notes, lists and tasks is done by the app after the user confirms."
     )
+    turns = [{"role": "user" if t.role == "user" else "model", "parts": [{"text": t.text[:1500]}]} for t in req.history[-6:]]
+    if turns:
+        turns.append({"role": "user", "parts": [{"text": question}]})
+        # The interactions route takes a string, so flatten the short history for it.
+        flat = "\n".join(f"{'User' if t['role'] == 'user' else 'Vaani'}: {t['parts'][0]['text']}" for t in turns)
+        contents: Any = flat
+    else:
+        contents = question
+    return _gemini_generate(system_instruction, contents)
 
-    last_exc: Optional[Exception] = None
-    for model_name in GEMINI_MODELS:
-        try:
-            interaction = client.interactions.create(
-                model=model_name,
-                system_instruction=system_instruction,
-                input=question,
-                store=False,
-            )
-            answer_text = (getattr(interaction, "output_text", None) or "").strip()
-            if answer_text:
-                return {"engine": model_name, "answer": answer_text}
-        except Exception as exc:
-            last_exc = exc
-            continue
 
-    raise HTTPException(status_code=503, detail=f"Gemini API error: {last_exc}")
+# ---------------------------------------------------------------------------
+# Text to speech: free, no API key. Unofficial endpoints, no uptime guarantee:
+#   1. gTTS  (Google Translate voice)         - default, what "Google TTS" means here
+#   2. edge-tts (Microsoft neural voices)     - automatic second route if gTTS fails
+# Override the order with TTS_ENGINES="edge,gtts".
+# ---------------------------------------------------------------------------
+TTS_ENGINES = [e.strip() for e in os.environ.get("TTS_ENGINES", "gtts,edge").split(",") if e.strip()]
+
+GTTS_LANG = {"en-IN": ("en", "co.in"), "hi-IN": ("hi", "co.in"), "te-IN": ("te", "co.in")}
+EDGE_VOICE = {
+    "en-IN": "en-IN-NeerjaNeural",
+    "hi-IN": "hi-IN-SwaraNeural",
+    "te-IN": "te-IN-ShrutiNeural",
+}
+_tts_cache: "OrderedDict[str, bytes]" = OrderedDict()
+TTS_CACHE_MAX = 64
+
+
+def _clean_for_speech(text: str) -> str:
+    text = re.sub(r"https?://\S+", "", text)
+    text = re.sub(r"[*_`#>]+", "", text)
+    return re.sub(r"\s+", " ", text).strip()[:1800]
+
+
+def _tts_gtts(text: str, lang: str) -> bytes:
+    from gtts import gTTS
+
+    code, tld = GTTS_LANG.get(lang, GTTS_LANG["en-IN"])
+    buf = io.BytesIO()
+    gTTS(text=text, lang=code, tld=tld).write_to_fp(buf)
+    return buf.getvalue()
+
+
+async def _tts_edge(text: str, lang: str) -> bytes:
+    import edge_tts
+
+    voice = EDGE_VOICE.get(lang, EDGE_VOICE["en-IN"])
+    out = bytearray()
+    async for chunk in edge_tts.Communicate(text, voice).stream():
+        if chunk.get("type") == "audio":
+            out.extend(chunk["data"])
+    return bytes(out)
 
 
 @app.post("/tts")
-def synthesize_speech(req: TTSRequest):
-    """Use Gemini 3.8 Flash Lite TTS (v1beta) to generate realistic speech audio for English, Hindi, and Telugu."""
-    text = (req.text or "").strip()
+async def synthesize_speech(req: TTSRequest):
+    """Natural-voice MP3 for English, Hindi and Telugu. Keyless."""
+    text = _clean_for_speech(req.text or "")
     if not text:
         raise HTTPException(status_code=400, detail="Empty text")
 
-    api_key = os.environ.get("GEMINI_API_KEY", "").strip()
-    if not GENAI_AVAILABLE or not api_key:
-        raise HTTPException(status_code=503, detail="Gemini TTS is not configured")
+    key = hashlib.sha1(f"{req.lang}|{text}".encode("utf-8")).hexdigest()
+    if key in _tts_cache:
+        _tts_cache.move_to_end(key)
+        return Response(content=_tts_cache[key], media_type="audio/mpeg", headers={"X-TTS-Engine": "cache"})
 
-    try:
-        tts_client = genai.Client(api_key=api_key, http_options={"api_version": "v1beta"})
-        interaction = tts_client.interactions.create(
-            model="gemini-3.8-flash-lite-tts",
-            input=text,
-            response_modalities=["audio"],
-            store=False,
-        )
-        audio = getattr(interaction, "output_audio", None)
-        if not audio or not getattr(audio, "data", None):
-            raise HTTPException(status_code=502, detail="Empty audio from Gemini TTS")
-
-        raw_data = audio.data
-        audio_bytes = base64.b64decode(raw_data) if isinstance(raw_data, str) else bytes(raw_data)
-        mime_type = getattr(audio, "mime_type", None) or "audio/wav"
-        return Response(content=audio_bytes, media_type=mime_type)
-    except HTTPException:
-        raise
-    except Exception as exc:
-        raise HTTPException(status_code=503, detail=f"Gemini TTS error: {exc}")
+    errors: List[str] = []
+    for engine in TTS_ENGINES:
+        try:
+            if engine == "gtts":
+                audio = await asyncio.wait_for(asyncio.to_thread(_tts_gtts, text, req.lang), timeout=15)
+            elif engine == "edge":
+                audio = await asyncio.wait_for(_tts_edge(text, req.lang), timeout=15)
+            else:
+                continue
+            if audio:
+                _tts_cache[key] = audio
+                while len(_tts_cache) > TTS_CACHE_MAX:
+                    _tts_cache.popitem(last=False)
+                return Response(content=audio, media_type="audio/mpeg", headers={"X-TTS-Engine": engine})
+        except Exception as exc:
+            errors.append(f"{engine}: {str(exc)[:120]}")
+    raise HTTPException(status_code=503, detail={"code": "tts_unavailable", "message": "; ".join(errors) or "no engine"})

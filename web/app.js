@@ -20,7 +20,9 @@
     taskTab: "pending",
     taskSort: "created",
     pendingImportData: null,
-    captures: []
+    captures: [],
+    geminiReady: null,
+    chatHistory: []
   };
 
   const $ = (id) => document.getElementById(id);
@@ -177,13 +179,32 @@
       if (res.ok) {
         const data = await res.json();
         state.sidecarReady = Boolean(data.needle_ready);
+        state.geminiReady = Boolean(data.gemini_ready);
       } else {
         state.sidecarReady = false;
+        state.geminiReady = null;
       }
     } catch (_) {
       state.sidecarReady = false;
+      state.geminiReady = null;
     }
     updateEngineBadge();
+    updateAssistantHint();
+  }
+
+  // Plain, always-visible note about the ask-anything assistant (never hidden).
+  function updateAssistantHint() {
+    const el = $("assistant-hint");
+    if (!el) return;
+    let key = "";
+    if (state.geminiReady === false) key = "assistantNoKey";
+    else if (state.geminiReady === null) key = "assistantOffline";
+    if (key) {
+      el.textContent = t(state.lang, key);
+      el.classList.remove("hidden");
+    } else {
+      el.classList.add("hidden");
+    }
   }
 
   function showStatus(message, type) {
@@ -201,6 +222,7 @@
     $("reply-text").textContent = message;
     $("reply-box").classList.remove("hidden");
     $("voice-mode-pill").classList.add("hidden");
+    $("reply-box").scrollIntoView({ behavior: "smooth", block: "center" });
     $("undo-btn").classList.toggle("hidden", !allowUndo);
 
     if (shouldSpeak) {
@@ -334,6 +356,55 @@
     });
   }
 
+  // Ask-anything path. Nothing here ever saves data: saving only happens
+  // through the confirm card.
+  async function askAssistant(question) {
+    setVoiceState("stateProcessing");
+    let failKey = "assistantUnavailable";
+    try {
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 35000);
+      const res = await fetch("/api/chat", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ question, lang: state.lang, history: state.chatHistory.slice(-6) }),
+        signal: controller.signal
+      });
+      clearTimeout(timer);
+      if (res.ok) {
+        const data = await res.json();
+        if (data && data.answer) {
+          state.chatHistory.push({ role: "user", text: question }, { role: "assistant", text: data.answer });
+          state.chatHistory = state.chatHistory.slice(-12);
+          state.geminiReady = true;
+          updateAssistantHint();
+          setVoiceState("stateIdle");
+          await showReply(data.answer, true, false);
+          return;
+        }
+      } else {
+        let code = "";
+        try {
+          const err = await res.json();
+          code = err && err.detail && err.detail.code;
+        } catch (_) {}
+        if (code === "no_key") {
+          state.geminiReady = false;
+          updateAssistantHint();
+          failKey = "assistantNoKey";
+        } else if (code === "bad_key") {
+          failKey = "assistantBadKey";
+        } else if (code === "quota") {
+          failKey = "assistantBusy";
+        }
+      }
+    } catch (_) {
+      failKey = "assistantOffline";
+    }
+    setVoiceState("stateRejected");
+    await showReply(t(state.lang, failKey), true, false);
+  }
+
   async function handleTranscript(transcript) {
     const clean = (transcript || "").trim();
     if (!clean) return;
@@ -346,7 +417,7 @@
     const { parsed, engineLabel } = await understandTranscript(clean);
     state.pendingTranscript = clean;
 
-    if (!parsed || parsed.action === "reject") {
+    if (!parsed || (parsed.action === "reject" && parsed.reason !== "unsupported")) {
       state.pendingAction = null;
       $("confirm-card").classList.add("hidden");
       setVoiceState("stateRejected");
@@ -404,30 +475,10 @@
       return;
     }
 
-    if (parsed.action === "ask_assistant") {
+    if (parsed.action === "ask_assistant" || (parsed.action === "reject" && parsed.reason === "unsupported")) {
       state.pendingAction = null;
       $("confirm-card").classList.add("hidden");
-      try {
-        const controller = new AbortController();
-        const timer = setTimeout(() => controller.abort(), 8000);
-        const res = await fetch("/api/chat", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ question: clean, lang: state.lang }),
-          signal: controller.signal
-        });
-        clearTimeout(timer);
-        if (res.ok) {
-          const data = await res.json();
-          if (data && data.answer) {
-            setVoiceState("stateIdle");
-            await showReply(data.answer, true, false);
-            return;
-          }
-        }
-      } catch (_) {}
-      setVoiceState("stateRejected");
-      await showReply(t(state.lang, "assistantUnavailable"), true, false);
+      await askAssistant(clean);
       return;
     }
 
@@ -438,6 +489,7 @@
     $("confirm-actions").classList.remove("hidden");
     $("confirm-card").classList.remove("hidden");
     setVoiceState("stateReviewing");
+    $("confirm-card").scrollIntoView({ behavior: "smooth", block: "center" });
   }
 
   async function executeConfirmedAction() {
@@ -741,6 +793,8 @@
     }
 
     clearStatus();
+    speech.stopPlayback();
+    speech.primeAudio();
     const rec = speech.createRecognizer(state.lang, {
       onStart: () => {
         state.listening = true;
@@ -757,6 +811,12 @@
         $("mic-label").textContent = t(state.lang, "micIdle");
         $("waveform").classList.add("hidden");
         if (!state.pendingAction) setVoiceState("stateIdle");
+        $("interim-text").classList.add("hidden");
+      },
+      onInterim: (text) => {
+        const el = $("interim-text");
+        el.textContent = text;
+        el.classList.toggle("hidden", !text);
       },
       onResult: (transcript) => {
         setVoiceState("stateTranscript");
@@ -768,8 +828,11 @@
           "service-not-allowed": "errDenied",
           "audio-capture": "errNoMic",
           "no-speech": "errNoSpeech",
-          "network": "errNetwork"
+          "network": "errNetwork",
+          "language-not-supported": "errLang",
+          "bad-grammar": "errGeneric"
         };
+        $("text-input").focus({ preventScroll: true });
         if (err === "not-allowed" || err === "audio-capture") {
           setVoiceState("stateMicUnavailable");
         }
@@ -799,6 +862,7 @@
     state.lang = newLang;
     localStorage.setItem("vaani_lang", state.lang);
     applyTranslations();
+    updateAssistantHint();
     refreshAllViews();
   }
 
@@ -843,6 +907,7 @@
     e.preventDefault();
     const val = $("text-input").value.trim();
     if (!val) return;
+    speech.primeAudio();
     $("text-input").value = "";
     handleTranscript(val);
   });

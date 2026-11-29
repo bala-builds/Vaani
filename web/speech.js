@@ -5,6 +5,13 @@
     return Boolean(global.SpeechRecognition || global.webkitSpeechRecognition);
   }
 
+  const LANG_CODES = { "en-IN": "en-IN", "hi-IN": "hi-IN", "te-IN": "te-IN" };
+
+  // Starts one listening session. Handlers:
+  //   onStart, onInterim(text), onResult(finalText), onError(code), onEnd
+  // Chrome (especially on Android) sometimes ends a session without marking the
+  // last phrase final. We keep the best interim text and deliver it on end, so
+  // a spoken sentence is never silently dropped.
   function createRecognizer(lang, handlers) {
     const SpeechRec = global.SpeechRecognition || global.webkitSpeechRecognition;
     if (!SpeechRec) {
@@ -12,22 +19,66 @@
     }
 
     const recognition = new SpeechRec();
-    recognition.lang = lang || "en-IN";
-    recognition.interimResults = false;
+    recognition.lang = LANG_CODES[lang] || lang || "en-IN";
+    recognition.interimResults = true;
     recognition.maxAlternatives = 1;
     recognition.continuous = false;
 
-    recognition.onstart = () => handlers.onStart && handlers.onStart();
-    recognition.onend = () => handlers.onEnd && handlers.onEnd();
+    let finalText = "";
+    let interimText = "";
+    let delivered = false;
+    let errored = false;
+    let started = false;
+
+    function deliver() {
+      if (delivered) return;
+      const text = (finalText || interimText || "").trim();
+      if (text) {
+        delivered = true;
+        handlers.onResult && handlers.onResult(text);
+      }
+    }
+
+    recognition.onstart = () => {
+      started = true;
+      handlers.onStart && handlers.onStart();
+    };
     recognition.onresult = (event) => {
-      const transcript =
-        event.results && event.results[0] && event.results[0][0]
-          ? event.results[0][0].transcript
-          : "";
-      handlers.onResult && handlers.onResult(transcript);
+      let fin = "";
+      let interim = "";
+      for (let i = 0; i < event.results.length; i += 1) {
+        const r = event.results[i];
+        const piece = r[0] ? r[0].transcript : "";
+        if (r.isFinal) fin += piece + " ";
+        else interim += piece;
+      }
+      if (fin.trim()) finalText = fin.trim();
+      interimText = (fin + interim).trim();
+      handlers.onInterim && handlers.onInterim(interimText);
+      if (finalText && !interim) {
+        // Complete phrase: stop now so the UI reacts immediately.
+        try { recognition.stop(); } catch (_) {}
+      }
     };
     recognition.onerror = (event) => {
-      handlers.onError && handlers.onError(event.error || "unknown");
+      const code = (event && event.error) || "unknown";
+      if (code === "aborted") return; // user pressed stop
+      errored = true;
+      // A partial phrase heard before the error is still worth using.
+      if (code === "no-speech" || code === "network") {
+        if ((finalText || interimText).trim() && code !== "network") {
+          errored = false;
+          return;
+        }
+      }
+      handlers.onError && handlers.onError(code);
+    };
+    recognition.onend = () => {
+      if (!errored) deliver();
+      if (!errored && !delivered && started) {
+        handlers.onError && handlers.onError("no-speech");
+      }
+      handlers.onEnd && handlers.onEnd();
     };
 
     return recognition;
@@ -68,52 +119,69 @@
     }
   }
 
-  let currentAudio = null;
+  // One shared <audio> element. Mobile browsers only allow audio.play() on an
+  // element that was first started from a tap, so primeAudio() runs on the
+  // first mic/send tap; later replies (after network calls) can then play.
+  const player = typeof Audio !== "undefined" ? new Audio() : null;
+  let primed = false;
+  let playToken = 0;
+  const SILENT_WAV =
+    "data:audio/wav;base64,UklGRiQAAABXQVZFZm10IBAAAAABAAEAQB8AAEAfAAABAAgAZGF0YQAAAAA=";
 
-  function stopPlayback() {
-    if (currentAudio) {
-      try {
-        currentAudio.pause();
-        currentAudio = null;
-      } catch (_) {}
-    }
-    if ("speechSynthesis" in global) {
-      try {
-        global.speechSynthesis.cancel();
-      } catch (_) {}
+  function primeAudio() {
+    if (!player || primed) return;
+    primed = true;
+    try {
+      player.src = SILENT_WAV;
+      const p = player.play();
+      if (p && p.catch) p.catch(() => { primed = false; });
+    } catch (_) {
+      primed = false;
     }
   }
 
+  function stopPlayback() {
+    playToken += 1;
+    if (player) {
+      try { player.pause(); } catch (_) {}
+    }
+    if ("speechSynthesis" in global) {
+      try { global.speechSynthesis.cancel(); } catch (_) {}
+    }
+  }
+
+  // Natural voice from the sidecar (/api/tts: gTTS, then edge-tts). Browser
+  // speechSynthesis is used only if the sidecar is unreachable.
   async function speakNatural(text, lang) {
     if (!text) return { spoken: false };
     stopPlayback();
+    const token = playToken;
 
-    // 1. Prefer Gemini 3.8 realistic voice via /api/tts
-    try {
-      const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), 15000);
-      const res = await fetch("/api/tts", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ text, lang }),
-        signal: controller.signal
-      });
-      clearTimeout(timer);
-      if (res.ok) {
-        const blob = await res.blob();
-        const url = URL.createObjectURL(blob);
-        const audio = new Audio(url);
-        currentAudio = audio;
-        audio.onended = () => URL.revokeObjectURL(url);
-        audio.onerror = () => URL.revokeObjectURL(url);
-        await audio.play();
-        return { spoken: true, engine: "gemini-tts" };
+    if (player) {
+      try {
+        const controller = new AbortController();
+        const timer = setTimeout(() => controller.abort(), 20000);
+        const res = await fetch("/api/tts", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ text, lang }),
+          signal: controller.signal
+        });
+        clearTimeout(timer);
+        if (res.ok) {
+          const blob = await res.blob();
+          if (token !== playToken) return { spoken: true, engine: "cancelled" };
+          const url = URL.createObjectURL(blob);
+          player.onended = () => URL.revokeObjectURL(url);
+          player.src = url;
+          await player.play();
+          return { spoken: true, engine: res.headers.get("X-TTS-Engine") || "sidecar-tts" };
+        }
+      } catch (_) {
+        // fall through to the browser voice
       }
-    } catch (_) {
-      // Fall back to browser speechSynthesis below
     }
 
-    // 2. Fallback to browser speechSynthesis if a matching voice exists
     return speakText(text, lang);
   }
 
@@ -122,6 +190,7 @@
     createRecognizer,
     speakText,
     speakNatural,
+    primeAudio,
     stopPlayback
   };
 })(typeof window !== "undefined" ? window : globalThis);
