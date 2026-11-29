@@ -41,7 +41,7 @@ Open **http://localhost:8080** in **Google Chrome**. No secret keys are required
 | `GEMINI_API_KEY` | Optional | — | Turns on the **ask-anything assistant** (general questions + live Google Search grounding) and grounded answers over your saved records. Create a free key at https://aistudio.google.com, then run `GEMINI_API_KEY=your_key docker compose up --build` or put it in a git-ignored `.env` file. Without it, saving/searching still works and the UI says a key is needed for general Q&A. |
 | `GEMINI_MODELS` | Optional | `gemini-3.5-flash-lite,gemini-3.8-flash` | Comma-separated Gemini model IDs tried in order for general Q&A and grounded memory answers. |
 | `GEMINI_SEARCH_MODELS` | Optional | `gemini-3-flash-preview,gemini-3.5-flash-lite,gemini-2.5-flash` | Comma-separated Gemini model IDs tried in order on `v1beta` with Google Search grounding for live questions (weather, news, scores, prices). |
-| `TTS_ENGINES` | Optional | `edge,gtts` | Voice engine order. Defaults to Microsoft neural voices (`edge-tts`) first, then Google Translate voice (`gTTS`). Add `elevenlabs` first (`elevenlabs,edge,gtts`) if using `ELEVENLABS_API_KEY`. |
+| `TTS_ENGINES` | Optional | `elevenlabs,edge,gtts` | Voice engine order. Uses ElevenLabs when `ELEVENLABS_API_KEY` is set, falling back automatically to Microsoft neural voices (`edge-tts`) and `gTTS`. |
 | `ELEVENLABS_API_KEY` | Optional | — | Enables ElevenLabs TTS when `elevenlabs` is included in `TTS_ENGINES`. |
 | `ELEVENLABS_VOICE_ID` | Optional | `EXAVITQu4vr4xnSDxMaL` | Pre-made ElevenLabs voice ID used when `elevenlabs` is active. |
 

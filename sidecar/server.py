@@ -527,7 +527,7 @@ def assistant_chat(req: ChatRequest):
 #   2. edge-tts (Microsoft neural voices)     - automatic second route if gTTS fails
 # Override the order with TTS_ENGINES="edge,gtts".
 # ---------------------------------------------------------------------------
-TTS_ENGINES = [e.strip() for e in os.environ.get("TTS_ENGINES", "edge,gtts").split(",") if e.strip()]
+TTS_ENGINES = [e.strip() for e in os.environ.get("TTS_ENGINES", "elevenlabs,edge,gtts").split(",") if e.strip()]
 
 ELEVENLABS_VOICE_ID = os.environ.get("ELEVENLABS_VOICE_ID", "EXAVITQu4vr4xnSDxMaL")  # Sarah (pre-made)
 ELEVENLABS_MODEL_BY_LANG = {
