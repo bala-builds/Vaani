@@ -134,7 +134,7 @@
             language_code: primaryCode,
             token
           });
-          ["en", "hi", "te"].forEach((code) => {
+          ["en", "hi", "te", "ta", "bn", "mr"].forEach((code) => {
             if (code !== primaryCode) params.append("secondary_languages", code);
           });
           ws = new WebSocket("wss://api.elevenlabs.io/v1/speech-to-text/realtime?" + params.toString());
