@@ -122,6 +122,9 @@
 
           const AudioCtx = global.AudioContext || global.webkitAudioContext;
           audioCtx = new AudioCtx({ sampleRate: 16000 });
+          if (audioCtx.state === "suspended") {
+            await audioCtx.resume();
+          }
           const actualRate = audioCtx.sampleRate || 16000;
 
           const primaryCode = (lang || "en-IN").split("-")[0].toLowerCase();

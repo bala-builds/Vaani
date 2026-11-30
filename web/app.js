@@ -965,7 +965,10 @@
   function setLanguage(newLang) {
     state.lang = newLang;
     localStorage.setItem("vaani_lang", state.lang);
+    if ($("lang-select")) $("lang-select").value = state.lang;
     applyTranslations();
+    renderRecentStrip();
+    renderChatThread();
     updateAssistantHint();
     refreshAllViews();
   }
@@ -1290,7 +1293,7 @@
       thread.classList.add("hidden");
       return;
     }
-    active.messages.forEach((m) => {
+    active.messages.forEach((m, idx) => {
       const bubble = document.createElement("div");
       bubble.className = "chat-msg " + (m.role === "user" ? "user" : "assistant");
       const roleEl = document.createElement("span");
@@ -1299,6 +1302,15 @@
       const bodyEl = document.createElement("span");
       bodyEl.textContent = m.text;
       bubble.append(roleEl, bodyEl);
+      if (m.role === "assistant" && idx === active.messages.length - 1 && state.lastUndoToken) {
+        const undoInline = document.createElement("button");
+        undoInline.type = "button";
+        undoInline.className = "btn-link";
+        undoInline.style.marginLeft = "10px";
+        undoInline.textContent = t(state.lang, "undoBtn");
+        undoInline.addEventListener("click", () => $("undo-btn").click());
+        bubble.appendChild(undoInline);
+      }
       thread.appendChild(bubble);
     });
     thread.classList.remove("hidden");
