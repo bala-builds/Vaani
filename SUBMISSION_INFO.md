@@ -10,4 +10,4 @@
   - Deployment: Docker, Docker Compose, Nginx
 - **Secret Keys Required:** None
 - **Local Run Command:** `docker compose up --build` → `http://localhost:8080`
-- **Automated Tests:** `node tests/parser_smoke_test.js` (12 parser tests + storage/validation tests)
+- **Automated Tests:** `node tests/parser_smoke_test.js` (21 parser tests + storage/validation tests)

@@ -23,6 +23,7 @@ Vaani is a voice-first personal memory assistant for **English (`en-IN`)**, **Hi
 - **Unified Memory Search:** Search across notes, lists, and tasks with category filters.
 - **Data & Privacy Control:** Export all records to versioned JSON (`schemaVersion: 1`), preview and validate backups before importing, delete individual records, or clear all data.
 - **Installable PWA & Themes:** Offline-capable app shell (`manifest.webmanifest`, `service-worker.js`) with Light, Dark, and System themes.
+- **Landing Page:** First visit shows `web/landing.html` with a product overview and interactive sandbox; the workspace opens from **Launch Workspace** / **Get Started**, and repeat visits go straight to the app.
 
 ## Quick Start (Docker)
 
