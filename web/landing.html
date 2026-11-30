@@ -159,7 +159,7 @@
             <span class="w-2.5 h-2.5 rounded-full bg-white/15"></span>
             <span class="w-2.5 h-2.5 rounded-full bg-white/15"></span>
             <span class="w-2.5 h-2.5 rounded-full bg-white/15"></span>
-            <span class="ml-2 font-mono text-xs text-zincmuted">vaani.local · workspace</span>
+            <span class="ml-2 font-mono text-xs text-zincmuted hidden sm:inline">vaani.local · workspace</span>
           </div>
           <div class="flex items-center gap-1.5">
             <button type="button" data-preset="te" class="preset-btn px-3 py-1 rounded-full text-xs font-medium bg-elevated hairline text-alabaster hover:border-emeraldaccent/50 transition-colors">తెలుగు</button>
@@ -371,18 +371,18 @@
           <div class="font-mono text-xs uppercase tracking-widest text-zincmuted mb-2">Flow-State Controls</div>
           <h2 class="font-display heading-tight text-2xl sm:text-3xl font-bold mb-3">Keep your hands in flow.</h2>
           <p class="text-sm text-zincmuted leading-relaxed">
-            Press <span class="text-alabaster font-mono">Space</span> to dictate or <span class="text-alabaster font-mono">⌘K</span> to open a new session and search memory. Try pressing the keys or clicking the keycaps.
+            Tap the mic to dictate, or press <span class="text-alabaster font-mono">⌘K</span> (Ctrl+K) to start a new session. Try the keycaps.
           </p>
         </div>
 
         <div class="flex flex-wrap items-center justify-center gap-4">
           <button id="keycap-space" type="button" class="keycap px-7 py-4 rounded-2xl bg-elevated hairline flex flex-col items-center gap-1.5 min-w-[150px]">
-            <span class="font-mono text-base font-semibold text-alabaster">Space</span>
-            <span id="keycap-space-lbl" class="text-xs text-zincmuted">Press to dictate</span>
+            <span class="font-mono text-base font-semibold text-alabaster">Mic</span>
+            <span id="keycap-space-lbl" class="text-xs text-zincmuted">Tap to dictate</span>
           </button>
           <button id="keycap-cmdk" type="button" class="keycap px-7 py-4 rounded-2xl bg-elevated hairline flex flex-col items-center gap-1.5 min-w-[150px]">
             <span class="font-mono text-base font-semibold text-alabaster">⌘K</span>
-            <span id="keycap-cmdk-lbl" class="text-xs text-zincmuted">New session &amp; search</span>
+            <span id="keycap-cmdk-lbl" class="text-xs text-zincmuted">New session</span>
           </button>
         </div>
       </div>
@@ -529,16 +529,16 @@
           document.getElementById(lblId).textContent = origText;
         }, 700);
       }
-      spaceKey.addEventListener("click", () => flashKey(spaceKey, "keycap-space-lbl", "Dictation active!", "Press to dictate"));
-      cmdkKey.addEventListener("click", () => flashKey(cmdkKey, "keycap-cmdk-lbl", "New session ready!", "New session & search"));
+      spaceKey.addEventListener("click", () => flashKey(spaceKey, "keycap-space-lbl", "Dictation active!", "Tap to dictate"));
+      cmdkKey.addEventListener("click", () => flashKey(cmdkKey, "keycap-cmdk-lbl", "New session ready!", "New session"));
       document.addEventListener("keydown", (e) => {
         if (e.code === "Space" && document.activeElement === document.body) {
           e.preventDefault();
-          flashKey(spaceKey, "keycap-space-lbl", "Dictation active!", "Press to dictate");
+          flashKey(spaceKey, "keycap-space-lbl", "Dictation active!", "Tap to dictate");
         }
         if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
           e.preventDefault();
-          flashKey(cmdkKey, "keycap-cmdk-lbl", "New session ready!", "New session & search");
+          flashKey(cmdkKey, "keycap-cmdk-lbl", "New session ready!", "New session");
         }
       });
 
